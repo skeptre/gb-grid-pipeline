@@ -4,7 +4,7 @@
 #
 #   docker build -t gb-grid-pipeline .
 #   docker run --rm --env-file .env.azure gb-grid-pipeline run
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 # uv, pinned to the version that wrote uv.lock.
 COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /bin/uv
