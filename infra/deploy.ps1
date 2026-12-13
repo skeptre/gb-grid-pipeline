@@ -343,7 +343,4 @@ Write-Host 'Done.' -ForegroundColor Green
 Write-Host "  Storage account : $storageAccount ($Location)"
 Write-Host "  PostgreSQL      : $dbHost ($PostgresLocation)"
 Write-Host ''
-Write-Host 'Next:'
-Write-Host '  1. Merge the pull requests up to "phase 3" (the hourly workflow).'
-Write-Host "  2. Open https://github.com/$Repo/actions/workflows/pipeline.yml and press Run workflow once."
-Write-Host '  3. To remove everything: .\infra\teardown.ps1'
+
