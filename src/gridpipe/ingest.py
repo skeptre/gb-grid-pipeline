@@ -35,7 +35,10 @@ from gridpipe.timeutil import UTC, Window, london_midnight_utc, split_window
 
 logger = logging.getLogger(__name__)
 
-FIRST_RUN_LOOKBACK = timedelta(hours=48)  # no watermark yet: start this far back
+# No watermark yet: start this far back. 9 days covers what the dbt data
+# checks look at (complete half hours for the last 8 days, no missing day in
+# the last 7), so a brand-new deployment passes its first run without a backfill.
+FIRST_RUN_LOOKBACK = timedelta(days=9)
 MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
 DEEP_LOOKBACK_HOUR_UTC = 2  # the run in this UTC hour uses the longer look-back
 
