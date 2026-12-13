@@ -1,0 +1,2194 @@
+{
+ "data": [
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-11T21:00:00Z",
+   "generation": 4915
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-11T22:00:00Z",
+   "generation": 4691
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-11T23:00:00Z",
+   "generation": 4429
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T00:00:00Z",
+   "generation": 4298
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T01:00:00Z",
+   "generation": 4073
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T02:00:00Z",
+   "generation": 4099
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T03:00:00Z",
+   "generation": 4062
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T04:00:00Z",
+   "generation": 3969
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T05:00:00Z",
+   "generation": 3904
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T06:00:00Z",
+   "generation": 3759
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T07:00:00Z",
+   "generation": 4430
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T08:00:00Z",
+   "generation": 5765
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T09:00:00Z",
+   "generation": 6642
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T10:00:00Z",
+   "generation": 7494
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T11:00:00Z",
+   "generation": 8908
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T12:00:00Z",
+   "generation": 10313
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T13:00:00Z",
+   "generation": 11524
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T14:00:00Z",
+   "generation": 13008
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T15:00:00Z",
+   "generation": 14236
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T16:00:00Z",
+   "generation": 15587
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T17:00:00Z",
+   "generation": 16968
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T18:00:00Z",
+   "generation": 18372
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T19:00:00Z",
+   "generation": 19260
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T20:00:00Z",
+   "generation": 20040
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T21:00:00Z",
+   "generation": 20642
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T22:00:00Z",
+   "generation": 21074
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-12T23:00:00Z",
+   "generation": 21412
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T00:00:00Z",
+   "generation": 21518
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T01:00:00Z",
+   "generation": 21552
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T02:00:00Z",
+   "generation": 21508
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T03:00:00Z",
+   "generation": 21307
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T04:00:00Z",
+   "generation": 20927
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T05:00:00Z",
+   "generation": 20407
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T06:00:00Z",
+   "generation": 19785
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T07:00:00Z",
+   "generation": 19246
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T08:00:00Z",
+   "generation": 18664
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T09:00:00Z",
+   "generation": 18122
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T10:00:00Z",
+   "generation": 17673
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T11:00:00Z",
+   "generation": 17320
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T12:00:00Z",
+   "generation": 17072
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T13:00:00Z",
+   "generation": 16681
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T14:00:00Z",
+   "generation": 16125
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T15:00:00Z",
+   "generation": 15477
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T16:00:00Z",
+   "generation": 15054
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T17:00:00Z",
+   "generation": 14730
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T18:00:00Z",
+   "generation": 14578
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T19:00:00Z",
+   "generation": 14571
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T20:00:00Z",
+   "generation": 14871
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T21:00:00Z",
+   "generation": 15301
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T22:00:00Z",
+   "generation": 15750
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-13T23:00:00Z",
+   "generation": 16137
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T00:00:00Z",
+   "generation": 16461
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T01:00:00Z",
+   "generation": 16682
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T02:00:00Z",
+   "generation": 16868
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T03:00:00Z",
+   "generation": 17097
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T04:00:00Z",
+   "generation": 17439
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T05:00:00Z",
+   "generation": 17715
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T06:00:00Z",
+   "generation": 18040
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T07:00:00Z",
+   "generation": 18432
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T08:00:00Z",
+   "generation": 18805
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T09:00:00Z",
+   "generation": 19197
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T10:00:00Z",
+   "generation": 19527
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T11:00:00Z",
+   "generation": 19767
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T12:00:00Z",
+   "generation": 19893
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T13:00:00Z",
+   "generation": 19808
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T14:00:00Z",
+   "generation": 19586
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T15:00:00Z",
+   "generation": 19319
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T16:00:00Z",
+   "generation": 19078
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T17:00:00Z",
+   "generation": 18892
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T18:00:00Z",
+   "generation": 18764
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T19:00:00Z",
+   "generation": 18731
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T20:00:00Z",
+   "generation": 18684
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T11:30:00Z",
+   "startTime": "2026-12-14T21:00:00Z",
+   "generation": 18616
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-11T21:00:00Z",
+   "generation": 4915
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-11T22:00:00Z",
+   "generation": 4691
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-11T23:00:00Z",
+   "generation": 4429
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T00:00:00Z",
+   "generation": 4298
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T01:00:00Z",
+   "generation": 4073
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T02:00:00Z",
+   "generation": 4099
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T03:00:00Z",
+   "generation": 4062
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T04:00:00Z",
+   "generation": 3969
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T05:00:00Z",
+   "generation": 3904
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T06:00:00Z",
+   "generation": 3759
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T07:00:00Z",
+   "generation": 4430
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T08:00:00Z",
+   "generation": 5765
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T09:00:00Z",
+   "generation": 6642
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T10:00:00Z",
+   "generation": 7449
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T11:00:00Z",
+   "generation": 8427
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T12:00:00Z",
+   "generation": 9943
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T13:00:00Z",
+   "generation": 11488
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T14:00:00Z",
+   "generation": 13033
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T15:00:00Z",
+   "generation": 14402
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T16:00:00Z",
+   "generation": 15732
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T17:00:00Z",
+   "generation": 16997
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T18:00:00Z",
+   "generation": 18090
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T19:00:00Z",
+   "generation": 18937
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T20:00:00Z",
+   "generation": 19760
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T21:00:00Z",
+   "generation": 20469
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T22:00:00Z",
+   "generation": 20996
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-12T23:00:00Z",
+   "generation": 21378
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T00:00:00Z",
+   "generation": 21532
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T01:00:00Z",
+   "generation": 21628
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T02:00:00Z",
+   "generation": 21608
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T03:00:00Z",
+   "generation": 21402
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T04:00:00Z",
+   "generation": 21104
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T05:00:00Z",
+   "generation": 20651
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T06:00:00Z",
+   "generation": 20103
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T07:00:00Z",
+   "generation": 19568
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T08:00:00Z",
+   "generation": 18997
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T09:00:00Z",
+   "generation": 18392
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T10:00:00Z",
+   "generation": 17869
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T11:00:00Z",
+   "generation": 17461
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T12:00:00Z",
+   "generation": 17185
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T13:00:00Z",
+   "generation": 16765
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T14:00:00Z",
+   "generation": 16266
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T15:00:00Z",
+   "generation": 15643
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T16:00:00Z",
+   "generation": 15180
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T17:00:00Z",
+   "generation": 14731
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T18:00:00Z",
+   "generation": 14397
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T19:00:00Z",
+   "generation": 14248
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T20:00:00Z",
+   "generation": 14435
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T21:00:00Z",
+   "generation": 14793
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T22:00:00Z",
+   "generation": 15220
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-13T23:00:00Z",
+   "generation": 15592
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T00:00:00Z",
+   "generation": 15776
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T01:00:00Z",
+   "generation": 15900
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T02:00:00Z",
+   "generation": 16118
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T03:00:00Z",
+   "generation": 16425
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T04:00:00Z",
+   "generation": 16854
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T05:00:00Z",
+   "generation": 17236
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T06:00:00Z",
+   "generation": 17670
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T07:00:00Z",
+   "generation": 18142
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T08:00:00Z",
+   "generation": 18574
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T09:00:00Z",
+   "generation": 18985
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T10:00:00Z",
+   "generation": 19359
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T11:00:00Z",
+   "generation": 19587
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T12:00:00Z",
+   "generation": 19703
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T13:00:00Z",
+   "generation": 19673
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T14:00:00Z",
+   "generation": 19526
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T15:00:00Z",
+   "generation": 19324
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T16:00:00Z",
+   "generation": 19155
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T17:00:00Z",
+   "generation": 19008
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T18:00:00Z",
+   "generation": 18872
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T19:00:00Z",
+   "generation": 18772
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T20:00:00Z",
+   "generation": 18690
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T09:30:00Z",
+   "startTime": "2026-12-14T21:00:00Z",
+   "generation": 18588
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-11T21:00:00Z",
+   "generation": 4915
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-11T22:00:00Z",
+   "generation": 4691
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-11T23:00:00Z",
+   "generation": 4429
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T00:00:00Z",
+   "generation": 4298
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T01:00:00Z",
+   "generation": 4073
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T02:00:00Z",
+   "generation": 4099
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T03:00:00Z",
+   "generation": 4062
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T04:00:00Z",
+   "generation": 3969
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T05:00:00Z",
+   "generation": 3904
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T06:00:00Z",
+   "generation": 3759
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T07:00:00Z",
+   "generation": 4430
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T08:00:00Z",
+   "generation": 5394
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T09:00:00Z",
+   "generation": 6229
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T10:00:00Z",
+   "generation": 7148
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T11:00:00Z",
+   "generation": 8309
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T12:00:00Z",
+   "generation": 9788
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T13:00:00Z",
+   "generation": 11234
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T14:00:00Z",
+   "generation": 12654
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T15:00:00Z",
+   "generation": 14098
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T16:00:00Z",
+   "generation": 15467
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T17:00:00Z",
+   "generation": 16757
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T18:00:00Z",
+   "generation": 17841
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T19:00:00Z",
+   "generation": 18750
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T20:00:00Z",
+   "generation": 19605
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T21:00:00Z",
+   "generation": 20346
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T22:00:00Z",
+   "generation": 20939
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-12T23:00:00Z",
+   "generation": 21344
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T00:00:00Z",
+   "generation": 21484
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T01:00:00Z",
+   "generation": 21562
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T02:00:00Z",
+   "generation": 21512
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T03:00:00Z",
+   "generation": 21280
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T04:00:00Z",
+   "generation": 20969
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T05:00:00Z",
+   "generation": 20521
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T06:00:00Z",
+   "generation": 20010
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T07:00:00Z",
+   "generation": 19486
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T08:00:00Z",
+   "generation": 18945
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T09:00:00Z",
+   "generation": 18332
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T10:00:00Z",
+   "generation": 17786
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T11:00:00Z",
+   "generation": 17378
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T12:00:00Z",
+   "generation": 17111
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T13:00:00Z",
+   "generation": 16700
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T14:00:00Z",
+   "generation": 16154
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T15:00:00Z",
+   "generation": 15536
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T16:00:00Z",
+   "generation": 15021
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T17:00:00Z",
+   "generation": 14540
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T18:00:00Z",
+   "generation": 14182
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T19:00:00Z",
+   "generation": 13986
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T20:00:00Z",
+   "generation": 14062
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T21:00:00Z",
+   "generation": 14378
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T22:00:00Z",
+   "generation": 14808
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-13T23:00:00Z",
+   "generation": 15182
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T00:00:00Z",
+   "generation": 15376
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T01:00:00Z",
+   "generation": 15557
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T02:00:00Z",
+   "generation": 15799
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T03:00:00Z",
+   "generation": 16087
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T04:00:00Z",
+   "generation": 16455
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T05:00:00Z",
+   "generation": 16849
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T06:00:00Z",
+   "generation": 17316
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T07:00:00Z",
+   "generation": 17843
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T08:00:00Z",
+   "generation": 18347
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T09:00:00Z",
+   "generation": 18803
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T10:00:00Z",
+   "generation": 19167
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T11:00:00Z",
+   "generation": 19459
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T12:00:00Z",
+   "generation": 19601
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T13:00:00Z",
+   "generation": 19581
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T14:00:00Z",
+   "generation": 19401
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T15:00:00Z",
+   "generation": 19199
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T16:00:00Z",
+   "generation": 19049
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T17:00:00Z",
+   "generation": 18903
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T18:00:00Z",
+   "generation": 18787
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T19:00:00Z",
+   "generation": 18674
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T20:00:00Z",
+   "generation": 18605
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T07:30:00Z",
+   "startTime": "2026-12-14T21:00:00Z",
+   "generation": 18499
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-11T21:00:00Z",
+   "generation": 4915
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-11T22:00:00Z",
+   "generation": 4691
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-11T23:00:00Z",
+   "generation": 4429
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T00:00:00Z",
+   "generation": 4298
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T01:00:00Z",
+   "generation": 4073
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T02:00:00Z",
+   "generation": 4099
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T03:00:00Z",
+   "generation": 4062
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T04:00:00Z",
+   "generation": 3969
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T05:00:00Z",
+   "generation": 3663
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T06:00:00Z",
+   "generation": 3849
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T07:00:00Z",
+   "generation": 4648
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T08:00:00Z",
+   "generation": 5587
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T09:00:00Z",
+   "generation": 6333
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T10:00:00Z",
+   "generation": 7156
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T11:00:00Z",
+   "generation": 8223
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T12:00:00Z",
+   "generation": 9594
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T13:00:00Z",
+   "generation": 11002
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T14:00:00Z",
+   "generation": 12488
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T15:00:00Z",
+   "generation": 14045
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T16:00:00Z",
+   "generation": 15565
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T17:00:00Z",
+   "generation": 16873
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T18:00:00Z",
+   "generation": 17927
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T19:00:00Z",
+   "generation": 18800
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T20:00:00Z",
+   "generation": 19584
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T21:00:00Z",
+   "generation": 20232
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T22:00:00Z",
+   "generation": 20830
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-12T23:00:00Z",
+   "generation": 21233
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T00:00:00Z",
+   "generation": 21426
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T01:00:00Z",
+   "generation": 21461
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T02:00:00Z",
+   "generation": 21381
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T03:00:00Z",
+   "generation": 21168
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T04:00:00Z",
+   "generation": 20818
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T05:00:00Z",
+   "generation": 20320
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T06:00:00Z",
+   "generation": 19767
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T07:00:00Z",
+   "generation": 19171
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T08:00:00Z",
+   "generation": 18575
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T09:00:00Z",
+   "generation": 17961
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T10:00:00Z",
+   "generation": 17501
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T11:00:00Z",
+   "generation": 17144
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T12:00:00Z",
+   "generation": 16824
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T13:00:00Z",
+   "generation": 16384
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T14:00:00Z",
+   "generation": 15774
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T15:00:00Z",
+   "generation": 15125
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T16:00:00Z",
+   "generation": 14559
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T17:00:00Z",
+   "generation": 14053
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T18:00:00Z",
+   "generation": 13726
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T19:00:00Z",
+   "generation": 13590
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T20:00:00Z",
+   "generation": 13646
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T21:00:00Z",
+   "generation": 13935
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T22:00:00Z",
+   "generation": 14386
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-13T23:00:00Z",
+   "generation": 14741
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T00:00:00Z",
+   "generation": 14996
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T01:00:00Z",
+   "generation": 15295
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T02:00:00Z",
+   "generation": 15587
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T03:00:00Z",
+   "generation": 15879
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T04:00:00Z",
+   "generation": 16137
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T05:00:00Z",
+   "generation": 16422
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T06:00:00Z",
+   "generation": 16880
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T07:00:00Z",
+   "generation": 17421
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T08:00:00Z",
+   "generation": 18000
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T09:00:00Z",
+   "generation": 18425
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T10:00:00Z",
+   "generation": 18813
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T11:00:00Z",
+   "generation": 19104
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T12:00:00Z",
+   "generation": 19208
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T13:00:00Z",
+   "generation": 19167
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T14:00:00Z",
+   "generation": 19057
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T15:00:00Z",
+   "generation": 18919
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T16:00:00Z",
+   "generation": 18819
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T17:00:00Z",
+   "generation": 18697
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T18:00:00Z",
+   "generation": 18639
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T19:00:00Z",
+   "generation": 18517
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T20:00:00Z",
+   "generation": 18401
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T04:30:00Z",
+   "startTime": "2026-12-14T21:00:00Z",
+   "generation": 18332
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-11T21:00:00Z",
+   "generation": 4915
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-11T22:00:00Z",
+   "generation": 4691
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-11T23:00:00Z",
+   "generation": 4429
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T00:00:00Z",
+   "generation": 4298
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T01:00:00Z",
+   "generation": 4073
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T02:00:00Z",
+   "generation": 4099
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T03:00:00Z",
+   "generation": 4061
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T04:00:00Z",
+   "generation": 3835
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T05:00:00Z",
+   "generation": 3631
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T06:00:00Z",
+   "generation": 3911
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T07:00:00Z",
+   "generation": 4652
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T08:00:00Z",
+   "generation": 5561
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T09:00:00Z",
+   "generation": 6372
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T10:00:00Z",
+   "generation": 7197
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T11:00:00Z",
+   "generation": 8362
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T12:00:00Z",
+   "generation": 9744
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T13:00:00Z",
+   "generation": 11126
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T14:00:00Z",
+   "generation": 12592
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T15:00:00Z",
+   "generation": 14145
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T16:00:00Z",
+   "generation": 15614
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T17:00:00Z",
+   "generation": 16918
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T18:00:00Z",
+   "generation": 18022
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T19:00:00Z",
+   "generation": 18897
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T20:00:00Z",
+   "generation": 19675
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T21:00:00Z",
+   "generation": 20280
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T22:00:00Z",
+   "generation": 20841
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-12T23:00:00Z",
+   "generation": 21223
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T00:00:00Z",
+   "generation": 21414
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T01:00:00Z",
+   "generation": 21427
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T02:00:00Z",
+   "generation": 21331
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T03:00:00Z",
+   "generation": 21111
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T04:00:00Z",
+   "generation": 20742
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T05:00:00Z",
+   "generation": 20264
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T06:00:00Z",
+   "generation": 19707
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T07:00:00Z",
+   "generation": 19107
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T08:00:00Z",
+   "generation": 18530
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T09:00:00Z",
+   "generation": 17938
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T10:00:00Z",
+   "generation": 17461
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T11:00:00Z",
+   "generation": 17116
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T12:00:00Z",
+   "generation": 16808
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T13:00:00Z",
+   "generation": 16366
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T14:00:00Z",
+   "generation": 15769
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T15:00:00Z",
+   "generation": 15128
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T16:00:00Z",
+   "generation": 14584
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T17:00:00Z",
+   "generation": 14146
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T18:00:00Z",
+   "generation": 13873
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T19:00:00Z",
+   "generation": 13785
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T20:00:00Z",
+   "generation": 13898
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T21:00:00Z",
+   "generation": 14265
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T22:00:00Z",
+   "generation": 14723
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-13T23:00:00Z",
+   "generation": 15053
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T00:00:00Z",
+   "generation": 15277
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T01:00:00Z",
+   "generation": 15576
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T02:00:00Z",
+   "generation": 15865
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T03:00:00Z",
+   "generation": 16160
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T04:00:00Z",
+   "generation": 16456
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T05:00:00Z",
+   "generation": 16744
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T06:00:00Z",
+   "generation": 17175
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T07:00:00Z",
+   "generation": 17692
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T08:00:00Z",
+   "generation": 18258
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T09:00:00Z",
+   "generation": 18647
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T10:00:00Z",
+   "generation": 19038
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T11:00:00Z",
+   "generation": 19313
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T12:00:00Z",
+   "generation": 19408
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T13:00:00Z",
+   "generation": 19361
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T14:00:00Z",
+   "generation": 19260
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T15:00:00Z",
+   "generation": 19112
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T16:00:00Z",
+   "generation": 19003
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T17:00:00Z",
+   "generation": 18911
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T18:00:00Z",
+   "generation": 18858
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T19:00:00Z",
+   "generation": 18753
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T20:00:00Z",
+   "generation": 18649
+  },
+  {
+   "dataset": "WINDFOR",
+   "publishTime": "2026-12-12T02:30:00Z",
+   "startTime": "2026-12-14T21:00:00Z",
+   "generation": 18610
+  }
+ ]
+}

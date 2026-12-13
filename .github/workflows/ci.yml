@@ -1,0 +1,65 @@
+name: CI
+
+# Lint and tests on every pull request. There is no branch filter on purpose:
+# the phase pull requests are stacked, so most of them target another phase
+# branch, not master.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # A real PostgreSQL 16, the same major version as in Azure.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: grid
+          POSTGRES_PASSWORD: grid
+          POSTGRES_DB: gridpipe_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U grid -d gridpipe_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The test database name must end in _test, or the database tests skip.
+      PGHOST: localhost
+      PGUSER: grid
+      PGPASSWORD: grid
+      PGDATABASE: gridpipe_test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.11
+        # Exact tag: setup-uv publishes no floating major tag such as v10.
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.11'
+          enable-cache: true
+
+      - name: Install dependencies from the lockfile
+        run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Tests
+        run: uv run pytest -q

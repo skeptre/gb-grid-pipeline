@@ -1,0 +1,410 @@
+{
+ "metadata": {
+  "datasets": [
+   "INDO",
+   "ITSDO"
+  ]
+ },
+ "data": [
+  {
+   "publishTime": "2026-10-24T23:30:00Z",
+   "startTime": "2026-10-24T23:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 1,
+   "initialDemandOutturn": 22179,
+   "initialTransmissionSystemDemandOutturn": 25485
+  },
+  {
+   "publishTime": "2026-10-25T00:00:00Z",
+   "startTime": "2026-10-24T23:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 2,
+   "initialDemandOutturn": 21390,
+   "initialTransmissionSystemDemandOutturn": 24629
+  },
+  {
+   "publishTime": "2026-10-25T00:30:00Z",
+   "startTime": "2026-10-25T00:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 3,
+   "initialDemandOutturn": 21339,
+   "initialTransmissionSystemDemandOutturn": 23711
+  },
+  {
+   "publishTime": "2026-10-25T01:00:00Z",
+   "startTime": "2026-10-25T00:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 4,
+   "initialDemandOutturn": 21888,
+   "initialTransmissionSystemDemandOutturn": 24221
+  },
+  {
+   "publishTime": "2026-10-25T01:30:00Z",
+   "startTime": "2026-10-25T01:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 5,
+   "initialDemandOutturn": 20781,
+   "initialTransmissionSystemDemandOutturn": 23083
+  },
+  {
+   "publishTime": "2026-10-25T02:00:00Z",
+   "startTime": "2026-10-25T01:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 6,
+   "initialDemandOutturn": 20333,
+   "initialTransmissionSystemDemandOutturn": 22634
+  },
+  {
+   "publishTime": "2026-10-25T02:30:00Z",
+   "startTime": "2026-10-25T02:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 7,
+   "initialDemandOutturn": 20013,
+   "initialTransmissionSystemDemandOutturn": 21743
+  },
+  {
+   "publishTime": "2026-10-25T03:00:00Z",
+   "startTime": "2026-10-25T02:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 8,
+   "initialDemandOutturn": 19464,
+   "initialTransmissionSystemDemandOutturn": 21391
+  },
+  {
+   "publishTime": "2026-10-25T03:30:00Z",
+   "startTime": "2026-10-25T03:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 9,
+   "initialDemandOutturn": 19266,
+   "initialTransmissionSystemDemandOutturn": 21569
+  },
+  {
+   "publishTime": "2026-10-25T04:00:00Z",
+   "startTime": "2026-10-25T03:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 10,
+   "initialDemandOutturn": 18983,
+   "initialTransmissionSystemDemandOutturn": 21046
+  },
+  {
+   "publishTime": "2026-10-25T04:30:00Z",
+   "startTime": "2026-10-25T04:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 11,
+   "initialDemandOutturn": 18520,
+   "initialTransmissionSystemDemandOutturn": 21334
+  },
+  {
+   "publishTime": "2026-10-25T05:00:00Z",
+   "startTime": "2026-10-25T04:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 12,
+   "initialDemandOutturn": 17725,
+   "initialTransmissionSystemDemandOutturn": 20509
+  },
+  {
+   "publishTime": "2026-10-25T05:30:00Z",
+   "startTime": "2026-10-25T05:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 13,
+   "initialDemandOutturn": 18103,
+   "initialTransmissionSystemDemandOutturn": 20696
+  },
+  {
+   "publishTime": "2026-10-25T06:00:00Z",
+   "startTime": "2026-10-25T05:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 14,
+   "initialDemandOutturn": 17989,
+   "initialTransmissionSystemDemandOutturn": 20640
+  },
+  {
+   "publishTime": "2026-10-25T06:30:00Z",
+   "startTime": "2026-10-25T06:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 15,
+   "initialDemandOutturn": 19109,
+   "initialTransmissionSystemDemandOutturn": 21030
+  },
+  {
+   "publishTime": "2026-10-25T07:00:00Z",
+   "startTime": "2026-10-25T06:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 16,
+   "initialDemandOutturn": 19852,
+   "initialTransmissionSystemDemandOutturn": 21815
+  },
+  {
+   "publishTime": "2026-10-25T07:30:00Z",
+   "startTime": "2026-10-25T07:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 17,
+   "initialDemandOutturn": 20966,
+   "initialTransmissionSystemDemandOutturn": 22964
+  },
+  {
+   "publishTime": "2026-10-25T08:00:00Z",
+   "startTime": "2026-10-25T07:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 18,
+   "initialDemandOutturn": 21399,
+   "initialTransmissionSystemDemandOutturn": 23547
+  },
+  {
+   "publishTime": "2026-10-25T08:30:00Z",
+   "startTime": "2026-10-25T08:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 19,
+   "initialDemandOutturn": 22019,
+   "initialTransmissionSystemDemandOutturn": 23946
+  },
+  {
+   "publishTime": "2026-10-25T09:00:00Z",
+   "startTime": "2026-10-25T08:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 20,
+   "initialDemandOutturn": 21821,
+   "initialTransmissionSystemDemandOutturn": 23779
+  },
+  {
+   "publishTime": "2026-10-25T09:30:00Z",
+   "startTime": "2026-10-25T09:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 21,
+   "initialDemandOutturn": 21845,
+   "initialTransmissionSystemDemandOutturn": 23550
+  },
+  {
+   "publishTime": "2026-10-25T10:00:00Z",
+   "startTime": "2026-10-25T09:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 22,
+   "initialDemandOutturn": 21620,
+   "initialTransmissionSystemDemandOutturn": 23119
+  },
+  {
+   "publishTime": "2026-10-25T10:30:00Z",
+   "startTime": "2026-10-25T10:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 23,
+   "initialDemandOutturn": 21562,
+   "initialTransmissionSystemDemandOutturn": 23210
+  },
+  {
+   "publishTime": "2026-10-25T11:00:00Z",
+   "startTime": "2026-10-25T10:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 24,
+   "initialDemandOutturn": 21570,
+   "initialTransmissionSystemDemandOutturn": 23177
+  },
+  {
+   "publishTime": "2026-10-25T11:30:00Z",
+   "startTime": "2026-10-25T11:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 25,
+   "initialDemandOutturn": 21727,
+   "initialTransmissionSystemDemandOutturn": 23089
+  },
+  {
+   "publishTime": "2026-10-25T12:00:00Z",
+   "startTime": "2026-10-25T11:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 26,
+   "initialDemandOutturn": 21609,
+   "initialTransmissionSystemDemandOutturn": 22942
+  },
+  {
+   "publishTime": "2026-10-25T12:30:00Z",
+   "startTime": "2026-10-25T12:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 27,
+   "initialDemandOutturn": 22516,
+   "initialTransmissionSystemDemandOutturn": 23755
+  },
+  {
+   "publishTime": "2026-10-25T13:00:00Z",
+   "startTime": "2026-10-25T12:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 28,
+   "initialDemandOutturn": 23396,
+   "initialTransmissionSystemDemandOutturn": 24412
+  },
+  {
+   "publishTime": "2026-10-25T13:30:00Z",
+   "startTime": "2026-10-25T13:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 29,
+   "initialDemandOutturn": 23090,
+   "initialTransmissionSystemDemandOutturn": 23694
+  },
+  {
+   "publishTime": "2026-10-25T14:00:00Z",
+   "startTime": "2026-10-25T13:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 30,
+   "initialDemandOutturn": 23581,
+   "initialTransmissionSystemDemandOutturn": 24144
+  },
+  {
+   "publishTime": "2026-10-25T14:30:00Z",
+   "startTime": "2026-10-25T14:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 31,
+   "initialDemandOutturn": 24305,
+   "initialTransmissionSystemDemandOutturn": 24818
+  },
+  {
+   "publishTime": "2026-10-25T15:00:00Z",
+   "startTime": "2026-10-25T14:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 32,
+   "initialDemandOutturn": 25140,
+   "initialTransmissionSystemDemandOutturn": 25658
+  },
+  {
+   "publishTime": "2026-10-25T15:30:00Z",
+   "startTime": "2026-10-25T15:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 33,
+   "initialDemandOutturn": 26942,
+   "initialTransmissionSystemDemandOutturn": 27460
+  },
+  {
+   "publishTime": "2026-10-25T16:00:00Z",
+   "startTime": "2026-10-25T15:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 34,
+   "initialDemandOutturn": 28292,
+   "initialTransmissionSystemDemandOutturn": 28931
+  },
+  {
+   "publishTime": "2026-10-25T16:30:00Z",
+   "startTime": "2026-10-25T16:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 35,
+   "initialDemandOutturn": 30194,
+   "initialTransmissionSystemDemandOutturn": 31125
+  },
+  {
+   "publishTime": "2026-10-25T17:00:00Z",
+   "startTime": "2026-10-25T16:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 36,
+   "initialDemandOutturn": 31233,
+   "initialTransmissionSystemDemandOutturn": 32523
+  },
+  {
+   "publishTime": "2026-10-25T17:30:00Z",
+   "startTime": "2026-10-25T17:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 37,
+   "initialDemandOutturn": 32786,
+   "initialTransmissionSystemDemandOutturn": 34361
+  },
+  {
+   "publishTime": "2026-10-25T18:00:00Z",
+   "startTime": "2026-10-25T17:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 38,
+   "initialDemandOutturn": 33024,
+   "initialTransmissionSystemDemandOutturn": 34622
+  },
+  {
+   "publishTime": "2026-10-25T18:30:00Z",
+   "startTime": "2026-10-25T18:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 39,
+   "initialDemandOutturn": 32391,
+   "initialTransmissionSystemDemandOutturn": 33887
+  },
+  {
+   "publishTime": "2026-10-25T19:00:00Z",
+   "startTime": "2026-10-25T18:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 40,
+   "initialDemandOutturn": 31898,
+   "initialTransmissionSystemDemandOutturn": 33393
+  },
+  {
+   "publishTime": "2026-10-25T19:30:00Z",
+   "startTime": "2026-10-25T19:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 41,
+   "initialDemandOutturn": 31131,
+   "initialTransmissionSystemDemandOutturn": 32633
+  },
+  {
+   "publishTime": "2026-10-25T20:00:00Z",
+   "startTime": "2026-10-25T19:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 42,
+   "initialDemandOutturn": 30172,
+   "initialTransmissionSystemDemandOutturn": 31675
+  },
+  {
+   "publishTime": "2026-10-25T20:30:00Z",
+   "startTime": "2026-10-25T20:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 43,
+   "initialDemandOutturn": 29213,
+   "initialTransmissionSystemDemandOutturn": 30716
+  },
+  {
+   "publishTime": "2026-10-25T21:00:00Z",
+   "startTime": "2026-10-25T20:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 44,
+   "initialDemandOutturn": 28335,
+   "initialTransmissionSystemDemandOutturn": 29842
+  },
+  {
+   "publishTime": "2026-10-25T21:30:00Z",
+   "startTime": "2026-10-25T21:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 45,
+   "initialDemandOutturn": 27094,
+   "initialTransmissionSystemDemandOutturn": 28990
+  },
+  {
+   "publishTime": "2026-10-25T22:00:00Z",
+   "startTime": "2026-10-25T21:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 46,
+   "initialDemandOutturn": 26026,
+   "initialTransmissionSystemDemandOutturn": 28021
+  },
+  {
+   "publishTime": "2026-10-25T22:30:00Z",
+   "startTime": "2026-10-25T22:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 47,
+   "initialDemandOutturn": 25189,
+   "initialTransmissionSystemDemandOutturn": 28090
+  },
+  {
+   "publishTime": "2026-10-25T23:00:00Z",
+   "startTime": "2026-10-25T22:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 48,
+   "initialDemandOutturn": 23933,
+   "initialTransmissionSystemDemandOutturn": 27084
+  },
+  {
+   "publishTime": "2026-10-25T23:30:00Z",
+   "startTime": "2026-10-25T23:00:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 49,
+   "initialDemandOutturn": 22773,
+   "initialTransmissionSystemDemandOutturn": 27888
+  },
+  {
+   "publishTime": "2026-10-26T00:00:00Z",
+   "startTime": "2026-10-25T23:30:00Z",
+   "settlementDate": "2026-10-25",
+   "settlementPeriod": 50,
+   "initialDemandOutturn": 22842,
+   "initialTransmissionSystemDemandOutturn": 28065
+  }
+ ]
+}
