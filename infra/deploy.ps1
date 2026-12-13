@@ -170,18 +170,53 @@ if (-not $principalId) {
 # The federated credential says: trust tokens GitHub issues for workflows
 # running on this repository's main branch. GitHub proves who it is with a
 # short-lived token, so there is no secret to leak or rotate.
-$credentialName = "github-$Branch"
-$existing = Invoke-Az ad app federated-credential list --id $appId --query "[?name=='$credentialName'].name" --output tsv
-if (-not $existing) {
+#
+# Azure compares the token's "subject" with the credential's subject, and
+# they must match exactly. GitHub writes the subject in one of two formats:
+#   repo:skeptre/gb-grid-pipeline:ref:refs/heads/master             (names)
+#   repo:skeptre@<id>/gb-grid-pipeline@<id>:ref:refs/heads/master    (names + IDs)
+# Which one a repo gets is decided on GitHub's side, so register both.
+function Get-RepoIds {
+    # The repo is public, so this works without signing in. For a private
+    # repo, fall back to the signed-in gh CLI.
+    try {
+        return Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo" -TimeoutSec 20
+    }
+    catch {
+        if (Test-GhSignedIn) {
+            $ErrorActionPreference = 'Continue'
+            $json = & gh api "repos/$Repo" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $json) { return $json | ConvertFrom-Json }
+        }
+        return $null
+    }
+}
+
+$subjects = [ordered]@{ "github-$Branch" = "repo:${Repo}:ref:refs/heads/$Branch" }
+$repoInfo = Get-RepoIds
+if ($repoInfo) {
+    $ownerName, $repoName = $Repo.Split('/')
+    $subjects["github-$Branch-ids"] =
+        "repo:${ownerName}@$($repoInfo.owner.id)/${repoName}@$($repoInfo.id):ref:refs/heads/$Branch"
+}
+else {
+    Write-Warning ("Could not read the repository IDs from GitHub. Only the name-based subject " +
+        'was registered. If the workflow fails with AADSTS700213, run this script again.')
+}
+
+foreach ($credentialName in $subjects.Keys) {
+    $existing = Invoke-Az ad app federated-credential list --id $appId --query "[?name=='$credentialName'].name" --output tsv
+    if ($existing) { continue }
     $credentialFile = Join-Path ([System.IO.Path]::GetTempPath()) 'gb-grid-federated-credential.json'
     @{
         name      = $credentialName
         issuer    = 'https://token.actions.githubusercontent.com'
-        subject   = "repo:${Repo}:ref:refs/heads/$Branch"
+        subject   = $subjects[$credentialName]
         audiences = @('api://AzureADTokenExchange')
     } | ConvertTo-Json | Set-Content -Path $credentialFile -Encoding ascii
     Invoke-Az ad app federated-credential create --id $appId --parameters "@$credentialFile" --output none
     Remove-Item $credentialFile
+    Write-Host "Trusted GitHub subject: $($subjects[$credentialName])" -ForegroundColor Green
 }
 
 $deployerId = Invoke-AzQuiet ad signed-in-user show --query id --output tsv
