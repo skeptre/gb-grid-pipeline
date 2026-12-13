@@ -42,7 +42,8 @@ def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
     settings = Settings(data_dir=tmp_path)
     replay(settings, 'fuelhh', [FIXTURES / 'fuelhh_2026-12-09.json'], conn=db_conn)
     db_conn.execute(
-        "INSERT INTO ops.pipeline_runs (trigger, status, finished_at, rows_inserted, error_message) "
+        'INSERT INTO ops.pipeline_runs '
+        '(trigger, status, finished_at, rows_inserted, error_message) '
         "VALUES ('schedule', 'failed', now(), 5, 'could not reach db.example.test')"
     )
     record_dbt_results(db_conn, run_results(tmp_path))
