@@ -122,3 +122,38 @@ def test_replay_of_a_revised_file_adds_one_version(db_conn, tmp_path):
     result = replay(settings, 'fuelhh', [original, revised], conn=db_conn)
     assert result.status == 'success'
     assert result.rows_inserted == 1
+
+
+def test_backfill_loads_whole_days_and_leaves_watermarks_alone(db_conn, tmp_path):
+    from datetime import date
+
+    from gridpipe.ingest import backfill
+
+    requested = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url)
+        return httpx.Response(200, content=(FIXTURES / RESPONSES[request.url.path]).read_bytes())
+
+    result = backfill(
+        Settings(data_dir=tmp_path),
+        date(2026, 12, 9),
+        date(2026, 12, 9),
+        sources=['fuelhh', 'freq'],
+        client=make_client(httpx.MockTransport(handler)),
+        store=LocalStore(tmp_path / 'raw'),
+        conn=db_conn,
+    )
+    assert result.status == 'success'
+    assert result.rows_inserted == 960 + 241
+    assert get_watermark(db_conn, 'fuelhh') is None
+    trigger = db_conn.execute('SELECT trigger FROM ops.pipeline_runs').fetchone()[0]
+    assert trigger == 'backfill'
+
+    fuelhh_call = next(url for url in requested if url.path.endswith('/FUELHH'))
+    assert fuelhh_call.params['settlementDateFrom'] == '2026-12-09'
+    # A whole UK day ends at the next local midnight, so the 10th is asked for too.
+    assert fuelhh_call.params['settlementDateTo'] == '2026-12-10'
+    freq_call = next(url for url in requested if url.path.endswith('/FREQ'))
+    assert freq_call.params['measurementDateTimeFrom'] == '2026-12-09T00:00:00Z'
+    assert freq_call.params['measurementDateTimeTo'] == '2026-12-10T00:00:00Z'

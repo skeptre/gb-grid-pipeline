@@ -1,0 +1,151 @@
+name: Pipeline
+
+# The production run, in Azure.
+#   - Every hour at minute 17: load new data, build and test the models.
+#   - By hand (Actions -> Pipeline -> Run workflow): the same, or a backfill
+#     of past days when backfill_start is filled in.
+#
+# Needs infra/deploy.ps1 to have been run once. Until the AZURE_STORAGE_ACCOUNT
+# repository variable exists, the job skips itself instead of failing.
+
+on:
+  schedule:
+    # Not :00, the busiest moment on GitHub's scheduler. Cron times are UTC.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      backfill_start:
+        description: 'Backfill from this UK date, YYYY-MM-DD. Leave empty for a normal run.'
+        required: false
+        default: ''
+      backfill_end:
+        description: 'Backfill up to this UK date, inclusive. Empty = yesterday.'
+        required: false
+        default: ''
+      sources:
+        description: 'Sources to load: all, or a comma-separated list (fuelhh,demand,windfor,freq,carbon_regional).'
+        required: false
+        default: 'all'
+
+permissions:
+  id-token: write   # lets the job ask GitHub for the OIDC token Azure trusts
+  contents: read
+
+# One run at a time. A run that is still going makes the next one wait.
+# This also keeps the silver models' "new ids only" rule safe.
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: ${{ vars.AZURE_STORAGE_ACCOUNT != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.backfill_start != '' && 120 || 30 }}
+
+    env:
+      PGHOST: ${{ vars.PGHOST }}
+      PGUSER: ${{ vars.PGUSER }}
+      PGDATABASE: ${{ vars.PGDATABASE }}
+      PGPASSWORD: ${{ secrets.PGPASSWORD }}
+      PGSSLMODE: require
+      GRIDPIPE_STORE: azure
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: raw
+      GRIDPIPE_SOURCES: ${{ inputs.sources || 'all' }}
+      FIREWALL_RULES_URL: https://management.azure.com/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${{ vars.AZURE_RESOURCE_GROUP }}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${{ vars.AZURE_POSTGRES_SERVER }}/firewallRules
+      FIREWALL_API_VERSION: '2024-08-01'
+      RULE_NAME: gha-${{ github.run_id }}-${{ github.run_attempt }}
+      DBT_PROJECT_DIR: dbt
+      DBT_PROFILES_DIR: dbt
+      DBT_USE_COLORS: 'false'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up uv and Python 3.11
+        # Exact tag: setup-uv publishes no floating major tag such as v10.
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.11'
+          enable-cache: true
+
+      - name: Install dependencies from the lockfile
+        run: uv sync --frozen --no-dev
+
+      - name: Sign in to Azure (OIDC, no stored secret)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # A cancelled run never reaches its clean-up step. Remove any rule an
+      # earlier run left open before opening a new one.
+      - name: Remove firewall rules left by earlier runs
+        run: |
+          az rest --method get --url "$FIREWALL_RULES_URL?api-version=$FIREWALL_API_VERSION" \
+            --query "value[?starts_with(name, 'gha-')].name" --output tsv |
+          while read -r stale; do
+            [ -n "$stale" ] || continue
+            echo "Removing stale rule $stale"
+            az rest --method delete --url "$FIREWALL_RULES_URL/$stale?api-version=$FIREWALL_API_VERSION"
+          done
+
+      # Runners get a different public IP every run, so a fixed rule cannot
+      # work. Open the database firewall for this one IP only.
+      - name: Open the database firewall for this runner
+        run: |
+          RUNNER_IP=$(curl -fsS https://api.ipify.org)
+          echo "::add-mask::$RUNNER_IP"
+          az rest --method put \
+            --url "$FIREWALL_RULES_URL/$RULE_NAME?api-version=$FIREWALL_API_VERSION" \
+            --body "{\"properties\":{\"startIpAddress\":\"$RUNNER_IP\",\"endIpAddress\":\"$RUNNER_IP\"}}" \
+            --output none
+
+      - name: Wait for the database
+        run: uv run gridpipe wait-db --timeout 300
+
+      - name: Apply database migrations
+        id: migrate
+        run: uv run gridpipe migrate
+
+      - name: Load new data
+        if: ${{ inputs.backfill_start == '' }}
+        env:
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+        run: uv run gridpipe run --trigger "$TRIGGER"
+
+      # Inputs reach the shell as environment variables, never pasted into
+      # the script, so a typed value cannot run as a command.
+      - name: Backfill past days
+        if: ${{ inputs.backfill_start != '' }}
+        env:
+          BACKFILL_START: ${{ inputs.backfill_start }}
+          BACKFILL_END: ${{ inputs.backfill_end }}
+        run: |
+          end="${BACKFILL_END:-$(TZ=Europe/London date -d yesterday +%F)}"
+          uv run gridpipe backfill --start "$BACKFILL_START" --end "$end"
+
+      # Runs even when one source failed to load, so the others still reach
+      # silver and gold. The job is still marked failed.
+      - name: Build and test the models (dbt)
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: uv run dbt build
+
+      # Gold re-aggregates only recent days. A backfill adds old days, so
+      # rebuild gold in full afterwards.
+      - name: Rebuild gold after a backfill
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' && inputs.backfill_start != '' }}
+        run: uv run dbt build --full-refresh --select path:models/gold
+
+      - name: Check data freshness
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: uv run dbt source freshness
+
+      - name: Close the database firewall
+        if: ${{ always() }}
+        run: |
+          az rest --method delete \
+            --url "$FIREWALL_RULES_URL/$RULE_NAME?api-version=$FIREWALL_API_VERSION" || true
