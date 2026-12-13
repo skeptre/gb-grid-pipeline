@@ -1,0 +1,116 @@
+"""Command line: `gridpipe <command>`.
+
+    gridpipe migrate                      apply database migrations
+    gridpipe run                          one normal (hourly) run
+    gridpipe backfill --start D --end D   load whole past days
+    gridpipe replay --source S FILE...    load saved raw responses again
+    gridpipe wait-db                      wait until the database accepts connections
+
+Database settings come from PGHOST, PGUSER, PGPASSWORD, PGDATABASE, ... or
+from a file given with --env-file (for example .env.azure).
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from datetime import date
+from pathlib import Path
+
+from gridpipe import db
+from gridpipe.config import load_env_file, load_settings, parse_sources
+from gridpipe.timeutil import parse_utc
+
+
+def _print_result(result) -> None:
+    for source in result.sources:
+        line = (
+            f'{source.name:<16} windows={source.windows:<3} fetched={source.fetched:<6} '
+            f'new={source.inserted:<6} quarantined={source.quarantined}'
+        )
+        if source.gap:
+            line += '  GAP: older data needs a backfill'
+        if source.error:
+            line += f'  FAILED: {source.error}'
+        print(line)
+    print(
+        f'run {result.run_id}: {result.status.upper()} '
+        f'(fetched {result.rows_fetched}, new {result.rows_inserted}, '
+        f'quarantined {result.rows_quarantined})'
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog='gridpipe', description='GB grid data pipeline')
+    parser.add_argument('--env-file', type=Path, help='read KEY=VALUE settings from this file')
+    parser.add_argument('-v', '--verbose', action='store_true', help='show debug logging')
+    commands = parser.add_subparsers(dest='command', required=True)
+
+    commands.add_parser('migrate', help='apply database migrations')
+
+    run = commands.add_parser('run', help='one normal run over every source')
+    run.add_argument('--now', type=parse_utc, help='pretend the time is this (UTC ISO)')
+    run.add_argument('--sources', type=parse_sources, help='comma-separated subset')
+    run.add_argument('--trigger', choices=('schedule', 'manual'), default='schedule')
+    run.add_argument(
+        '--fail-on-purpose', action='store_true',
+        help='record this run as failed and exit 1, to test the alerting',
+    )
+
+    backfill = commands.add_parser('backfill', help='load whole past days')
+    backfill.add_argument('--start', type=date.fromisoformat, required=True)
+    backfill.add_argument('--end', type=date.fromisoformat, required=True)
+    backfill.add_argument('--sources', type=parse_sources)
+
+    replay = commands.add_parser('replay', help='load saved raw responses again')
+    replay.add_argument('--source', required=True, choices=sorted(parse_sources('all')))
+    replay.add_argument('files', nargs='+', type=Path)
+
+    wait = commands.add_parser('wait-db', help='wait until the database accepts connections')
+    wait.add_argument('--timeout', type=float, default=300)
+    wait.add_argument('--interval', type=float, default=10)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
+    )
+    if args.env_file:
+        load_env_file(args.env_file)
+
+    if args.command == 'wait-db':
+        return 0 if db.wait_for_db(args.timeout, args.interval) else 1
+
+    # Imported here so `gridpipe --help` works without a database.
+    from gridpipe import ingest
+
+    settings = load_settings()
+    with db.connect() as conn:
+        if args.command == 'migrate':
+            applied = db.apply_migrations(conn)
+            print(f'applied: {applied}' if applied else 'schema is up to date')
+            return 0
+        if args.command == 'run':
+            result = ingest.run(
+                settings,
+                now=args.now,
+                trigger=args.trigger,
+                sources=args.sources,
+                conn=conn,
+                fail_on_purpose=args.fail_on_purpose,
+            )
+        elif args.command == 'backfill':
+            result = ingest.backfill(
+                settings, args.start, args.end, sources=args.sources, conn=conn
+            )
+        else:  # replay
+            result = ingest.replay(settings, args.source, args.files, conn=conn)
+    _print_result(result)
+    return 0 if result.status == 'success' else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,0 +1,47 @@
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+FIXTURES = Path(__file__).parent / 'fixtures'
+
+# Every schema the pipeline creates. Tests drop them all before each test.
+PIPELINE_SCHEMAS = ('ops', 'bronze', 'silver', 'gold', 'intermediate', 'dq_failures')
+
+
+def fixture_json(name: str):
+    return json.loads((FIXTURES / name).read_text(encoding='utf-8'))
+
+
+def _test_connection():
+    """A connection to a database whose name ends with _test, or skip.
+
+    The tests drop and recreate every pipeline schema. The _test rule makes
+    sure they can never do that to a real database.
+    """
+    name = os.environ.get('PGDATABASE', '')
+    if not name.endswith('_test'):
+        pytest.skip('Set PGDATABASE to a database whose name ends with _test')
+    import psycopg
+
+    try:
+        return psycopg.connect(autocommit=True, connect_timeout=5)
+    except psycopg.OperationalError as exc:
+        pytest.skip(f'PostgreSQL not reachable ({type(exc).__name__})')
+
+
+@pytest.fixture
+def clean_db():
+    conn = _test_connection()
+    conn.execute(f'DROP SCHEMA IF EXISTS {", ".join(PIPELINE_SCHEMAS)} CASCADE')
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def db_conn(clean_db):
+    from gridpipe.db import apply_migrations
+
+    apply_migrations(clean_db)
+    return clean_db

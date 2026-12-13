@@ -1,0 +1,326 @@
+"""The ingest flow: decide what to fetch, fetch it, keep it, load it.
+
+For each source, one run does this:
+
+    watermark (how far we got) - look-back  ->  now (+ forecast horizon)
+          cut into chunks -> for each chunk:
+              fetch -> save raw bytes -> parse -> load bronze
+          all chunks loaded -> move the watermark to now
+
+If any chunk fails, that source's watermark stays where it was, so the next
+run asks for the same data again. Other sources still load. The run is then
+marked failed, which makes the GitHub job fail and raises the alert.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import logging
+import os
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import psycopg
+
+from gridpipe.config import Settings
+from gridpipe.http import fetch, make_client
+from gridpipe.load import load_batch
+from gridpipe.sources import SOURCES, Source
+from gridpipe.storage import RawStore, make_store, raw_key
+from gridpipe.timeutil import UTC, Window, london_midnight_utc, split_window
+
+logger = logging.getLogger(__name__)
+
+FIRST_RUN_LOOKBACK = timedelta(hours=48)  # no watermark yet: start this far back
+MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
+DEEP_LOOKBACK_HOUR_UTC = 2  # the run in this UTC hour uses the longer look-back
+
+
+@dataclass
+class SourceResult:
+    name: str
+    windows: int = 0
+    fetched: int = 0
+    inserted: int = 0
+    quarantined: int = 0
+    gap: bool = False
+    error: str | None = None
+
+
+@dataclass
+class RunResult:
+    run_id: int
+    status: str
+    rows_fetched: int = 0
+    rows_inserted: int = 0
+    rows_quarantined: int = 0
+    errors: dict[str, str] = field(default_factory=dict)
+    sources: list[SourceResult] = field(default_factory=list)
+
+
+class ForcedFailure(Exception):
+    """Raised on purpose by `gridpipe run --fail-on-purpose`, to test alerts."""
+
+
+# ------------------------------------------------------------------ planning
+
+
+def plan_windows(
+    source: Source, high_water: datetime | None, now: datetime
+) -> tuple[list[Window], bool]:
+    """The windows to fetch this run, and whether catch-up was capped (a gap)."""
+    lookback = source.lookback
+    if source.deep_lookback and now.astimezone(UTC).hour == DEEP_LOOKBACK_HOUR_UTC:
+        lookback = source.deep_lookback
+    start = high_water - lookback if high_water else now - FIRST_RUN_LOOKBACK
+    floor = now - MAX_CATCH_UP
+    gap = start < floor
+    if gap:
+        start = floor
+    end = now + source.horizon
+    return split_window(Window(start, end), source.max_chunk), gap
+
+
+# ------------------------------------------------------------- bookkeeping
+
+
+def _ci_details() -> tuple[str | None, str | None]:
+    sha = os.environ.get('GITHUB_SHA')
+    server = os.environ.get('GITHUB_SERVER_URL')
+    repo = os.environ.get('GITHUB_REPOSITORY')
+    run_id = os.environ.get('GITHUB_RUN_ID')
+    url = f'{server}/{repo}/actions/runs/{run_id}' if server and repo and run_id else None
+    return sha, url
+
+
+def start_run(conn: psycopg.Connection, trigger: str) -> int:
+    sha, url = _ci_details()
+    return conn.execute(
+        'INSERT INTO ops.pipeline_runs (trigger, git_sha, ci_run_url) '
+        'VALUES (%s, %s, %s) RETURNING run_id',
+        (trigger, sha, url),
+    ).fetchone()[0]
+
+
+def finish_run(conn: psycopg.Connection, result: RunResult) -> None:
+    message = '; '.join(f'{name}: {error}' for name, error in result.errors.items()) or None
+    conn.execute(
+        """
+        UPDATE ops.pipeline_runs
+        SET finished_at = now(), status = %s, rows_fetched = %s, rows_inserted = %s,
+            rows_quarantined = %s, error_message = %s
+        WHERE run_id = %s
+        """,
+        (
+            result.status,
+            result.rows_fetched,
+            result.rows_inserted,
+            result.rows_quarantined,
+            message,
+            result.run_id,
+        ),
+    )
+
+
+def get_watermark(conn: psycopg.Connection, source: str) -> datetime | None:
+    row = conn.execute(
+        'SELECT high_water FROM ops.watermarks WHERE source = %s', (source,)
+    ).fetchone()
+    return row[0] if row else None
+
+
+def set_watermark(conn: psycopg.Connection, source: str, high_water: datetime) -> None:
+    conn.execute(
+        """
+        INSERT INTO ops.watermarks (source, high_water) VALUES (%s, %s)
+        ON CONFLICT (source) DO UPDATE
+        SET high_water = GREATEST(ops.watermarks.high_water, EXCLUDED.high_water),
+            updated_at = now()
+        """,
+        (source, high_water),
+    )
+
+
+def _short_error(exc: Exception) -> str:
+    return f'{type(exc).__name__}: {exc}'[:500]
+
+
+# ------------------------------------------------------------------ fetching
+
+
+def _base_url(settings: Settings, source: Source) -> str:
+    return settings.elexon_base_url if source.api == 'elexon' else settings.carbon_base_url
+
+
+def ingest_windows(
+    conn: psycopg.Connection,
+    client: httpx.Client,
+    store: RawStore,
+    settings: Settings,
+    source: Source,
+    run_id: int,
+    windows: Sequence[Window],
+) -> SourceResult:
+    result = SourceResult(source.name)
+    for window in windows:
+        path, params = source.request(window)
+        response = fetch(client, _base_url(settings, source) + path, params)
+        # Keep the exact bytes before touching the database.
+        key = raw_key(source.name, datetime.now(UTC), window)
+        store.put_bytes(key, gzip.compress(response.body))
+        parsed = source.parse(response.json())
+        batch = load_batch(
+            conn,
+            source,
+            run_id,
+            window,
+            key,
+            hashlib.sha256(response.body).hexdigest(),
+            response.status,
+            parsed,
+        )
+        result.windows += 1
+        result.fetched += batch.fetched
+        result.inserted += batch.inserted
+        result.quarantined += batch.quarantined
+    return result
+
+
+def _add(run: RunResult, source_result: SourceResult) -> None:
+    run.sources.append(source_result)
+    run.rows_fetched += source_result.fetched
+    run.rows_inserted += source_result.inserted
+    run.rows_quarantined += source_result.quarantined
+    if source_result.error:
+        run.errors[source_result.name] = source_result.error
+
+
+# ------------------------------------------------------------- entry points
+
+
+def run(
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+    trigger: str = 'schedule',
+    sources: Sequence[str] | None = None,
+    client: httpx.Client | None = None,
+    store: RawStore | None = None,
+    conn: psycopg.Connection | None = None,
+    fail_on_purpose: bool = False,
+) -> RunResult:
+    """One normal (hourly) run over every chosen source."""
+    now = (now or datetime.now(UTC)).astimezone(UTC).replace(microsecond=0)
+    names = list(sources or settings.sources)
+    client = client or make_client()
+    store = store or make_store(settings)
+    conn = conn or psycopg.connect(autocommit=True)
+
+    result = RunResult(run_id=start_run(conn, trigger), status='running')
+    for name in names:
+        source = SOURCES[name]
+        high_water = get_watermark(conn, name)
+        windows, gap = plan_windows(source, high_water, now)
+        if gap:
+            logger.warning(
+                '%s: last loaded %s, more than %s ago. Loading only the last %s; '
+                'run `gridpipe backfill` for the rest.',
+                name, high_water, MAX_CATCH_UP, MAX_CATCH_UP,
+            )
+        try:
+            source_result = ingest_windows(
+                conn, client, store, settings, source, result.run_id, windows
+            )
+        except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
+            logger.exception('%s failed', name)
+            source_result = SourceResult(name, error=_short_error(exc))
+        else:
+            set_watermark(conn, name, now)
+        source_result.gap = gap
+        _add(result, source_result)
+
+    if fail_on_purpose:
+        result.errors['forced'] = 'forced failure (test of the alerting)'
+    result.status = 'failed' if result.errors else 'success'
+    finish_run(conn, result)
+    return result
+
+
+def backfill(
+    settings: Settings,
+    start: date,
+    end: date,
+    *,
+    sources: Sequence[str] | None = None,
+    client: httpx.Client | None = None,
+    store: RawStore | None = None,
+    conn: psycopg.Connection | None = None,
+) -> RunResult:
+    """Load whole UK local days start..end (inclusive). Watermarks are not moved."""
+    if start > end:
+        raise ValueError('backfill start is after end')
+    names = list(sources or settings.sources)
+    client = client or make_client()
+    store = store or make_store(settings)
+    conn = conn or psycopg.connect(autocommit=True)
+
+    whole_days = Window(london_midnight_utc(start), london_midnight_utc(end + timedelta(days=1)))
+    result = RunResult(run_id=start_run(conn, 'backfill'), status='running')
+    for name in names:
+        source = SOURCES[name]
+        windows = split_window(whole_days, source.max_chunk)
+        try:
+            source_result = ingest_windows(
+                conn, client, store, settings, source, result.run_id, windows
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception('%s failed', name)
+            source_result = SourceResult(name, error=_short_error(exc))
+        _add(result, source_result)
+    result.status = 'failed' if result.errors else 'success'
+    finish_run(conn, result)
+    return result
+
+
+def _read_raw_file(path: Path) -> object:
+    data = path.read_bytes()
+    if path.suffix == '.gz':
+        data = gzip.decompress(data)
+    return json.loads(data)
+
+
+def replay(
+    settings: Settings,
+    source_name: str,
+    files: Sequence[Path],
+    *,
+    conn: psycopg.Connection | None = None,
+) -> RunResult:
+    """Load saved raw responses (.json or .json.gz) again, without calling any API."""
+    source = SOURCES[source_name]
+    conn = conn or psycopg.connect(autocommit=True)
+    result = RunResult(run_id=start_run(conn, 'replay'), status='running')
+    source_result = SourceResult(source.name)
+    try:
+        for path in files:
+            body = Path(path).read_bytes()
+            parsed = source.parse(_read_raw_file(Path(path)))
+            batch = load_batch(
+                conn, source, result.run_id, None, str(path),
+                hashlib.sha256(body).hexdigest(), None, parsed,
+            )
+            source_result.windows += 1
+            source_result.fetched += batch.fetched
+            source_result.inserted += batch.inserted
+            source_result.quarantined += batch.quarantined
+    except Exception as exc:  # noqa: BLE001
+        logger.exception('replay of %s failed', source_name)
+        source_result.error = _short_error(exc)
+    _add(result, source_result)
+    result.status = 'failed' if result.errors else 'success'
+    finish_run(conn, result)
+    return result
