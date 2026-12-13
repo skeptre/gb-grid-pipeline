@@ -112,10 +112,30 @@ If `gh` is not signed in, the script prints these so you can add them at
 
 ## 5. First run
 
-The hourly workflow arrives in the phase 3 pull request. A schedule only
-exists once its workflow file is on `master`, so merge up to phase 3 first.
+The hourly workflow (`.github/workflows/pipeline.yml`) only runs from
+`master`: a schedule exists only once its file is on the main branch, and
+the Azure sign-in trusts `master` only. So merge up to phase 3 first.
 Until the `AZURE_STORAGE_ACCOUNT` variable exists the job skips itself, so
 merging before you deploy does not produce failed runs.
+
+Then, on GitHub: **Actions → Pipeline → Run workflow**.
+
+1. **First run, empty fields.** Loads the last 9 days of every source and
+   builds the models (9 days is what the data checks look at, so the first
+   run can pass on its own). About 5 minutes.
+2. **History (backfill).** Run it again with:
+   - `backfill_start` = `2026-01-01`, `sources` = `fuelhh,demand,windfor,carbon_regional`
+     (covers both 2026 clock changes)
+   - then `backfill_start` = 30 days ago, `sources` = `freq`
+     (15-second data is large, so only a month)
+
+   Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the
+   gold tables in full at the end.
+3. From then on it runs **every hour at minute 17** by itself.
+
+Each run: sign in to Azure (OIDC) → open the database firewall for the
+runner's IP → migrations → load new data → `dbt build` → `dbt source
+freshness` → close the firewall.
 
 ## Costs and the free account
 
