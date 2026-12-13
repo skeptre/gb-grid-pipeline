@@ -1,0 +1,1209 @@
+{
+ "data": [
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T01:00:00Z",
+   "frequency": 50.054
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:59:45Z",
+   "frequency": 50.074
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:59:30Z",
+   "frequency": 50.073
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:59:15Z",
+   "frequency": 50.062
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:59:00Z",
+   "frequency": 50.067
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:58:45Z",
+   "frequency": 50.067
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:58:30Z",
+   "frequency": 50.068
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:58:15Z",
+   "frequency": 50.053
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:58:00Z",
+   "frequency": 50.03
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:57:45Z",
+   "frequency": 50.027
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:57:30Z",
+   "frequency": 50.019
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:57:15Z",
+   "frequency": 50.006
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:57:00Z",
+   "frequency": 50.015
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:56:45Z",
+   "frequency": 50.018
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:56:30Z",
+   "frequency": 50.01
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:56:15Z",
+   "frequency": 49.984
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:56:00Z",
+   "frequency": 50.001
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:55:45Z",
+   "frequency": 50.016
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:55:30Z",
+   "frequency": 50.011
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:55:15Z",
+   "frequency": 50
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:55:00Z",
+   "frequency": 49.982
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:54:45Z",
+   "frequency": 50.016
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:54:30Z",
+   "frequency": 49.964
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:54:15Z",
+   "frequency": 49.97
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:54:00Z",
+   "frequency": 49.964
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:53:45Z",
+   "frequency": 49.961
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:53:30Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:53:15Z",
+   "frequency": 49.972
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:53:00Z",
+   "frequency": 49.976
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:52:45Z",
+   "frequency": 49.975
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:52:30Z",
+   "frequency": 49.972
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:52:15Z",
+   "frequency": 49.974
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:52:00Z",
+   "frequency": 49.975
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:51:45Z",
+   "frequency": 49.983
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:51:30Z",
+   "frequency": 50.025
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:51:15Z",
+   "frequency": 50.029
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:51:00Z",
+   "frequency": 50.036
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:50:45Z",
+   "frequency": 50.027
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:50:30Z",
+   "frequency": 49.994
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:50:15Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:50:00Z",
+   "frequency": 49.97
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:49:45Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:49:30Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:49:15Z",
+   "frequency": 49.985
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:49:00Z",
+   "frequency": 50.041
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:48:45Z",
+   "frequency": 50.038
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:48:30Z",
+   "frequency": 50.036
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:48:15Z",
+   "frequency": 50.036
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:48:00Z",
+   "frequency": 50.034
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:47:45Z",
+   "frequency": 50.029
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:47:30Z",
+   "frequency": 50.022
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:47:15Z",
+   "frequency": 49.977
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:47:00Z",
+   "frequency": 49.982
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:46:45Z",
+   "frequency": 49.978
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:46:30Z",
+   "frequency": 49.975
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:46:15Z",
+   "frequency": 49.973
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:46:00Z",
+   "frequency": 49.974
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:45:45Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:45:30Z",
+   "frequency": 49.964
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:45:15Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:45:00Z",
+   "frequency": 49.961
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:44:45Z",
+   "frequency": 49.96
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:44:30Z",
+   "frequency": 49.954
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:44:15Z",
+   "frequency": 49.955
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:44:00Z",
+   "frequency": 49.944
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:43:45Z",
+   "frequency": 49.943
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:43:30Z",
+   "frequency": 49.944
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:43:15Z",
+   "frequency": 49.948
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:43:00Z",
+   "frequency": 49.946
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:42:45Z",
+   "frequency": 49.942
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:42:30Z",
+   "frequency": 49.965
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:42:15Z",
+   "frequency": 49.966
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:42:00Z",
+   "frequency": 49.968
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:41:45Z",
+   "frequency": 49.976
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:41:30Z",
+   "frequency": 49.98
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:41:15Z",
+   "frequency": 49.976
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:41:00Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:40:45Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:40:30Z",
+   "frequency": 49.912
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:40:15Z",
+   "frequency": 49.9
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:40:00Z",
+   "frequency": 49.899
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:39:45Z",
+   "frequency": 49.906
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:39:30Z",
+   "frequency": 49.907
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:39:15Z",
+   "frequency": 49.918
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:39:00Z",
+   "frequency": 49.932
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:38:45Z",
+   "frequency": 49.94
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:38:30Z",
+   "frequency": 49.948
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:38:15Z",
+   "frequency": 49.954
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:38:00Z",
+   "frequency": 49.968
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:37:45Z",
+   "frequency": 49.965
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:37:30Z",
+   "frequency": 49.934
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:37:15Z",
+   "frequency": 49.936
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:37:00Z",
+   "frequency": 49.956
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:36:45Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:36:30Z",
+   "frequency": 49.97
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:36:15Z",
+   "frequency": 49.968
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:36:00Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:35:45Z",
+   "frequency": 49.982
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:35:30Z",
+   "frequency": 50.02
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:35:15Z",
+   "frequency": 50.024
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:35:00Z",
+   "frequency": 50.039
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:34:45Z",
+   "frequency": 50.042
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:34:30Z",
+   "frequency": 50.044
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:34:15Z",
+   "frequency": 50.053
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:34:00Z",
+   "frequency": 50.059
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:33:45Z",
+   "frequency": 50.058
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:33:30Z",
+   "frequency": 50.066
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:33:15Z",
+   "frequency": 50.069
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:33:00Z",
+   "frequency": 50.077
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:32:45Z",
+   "frequency": 50.086
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:32:30Z",
+   "frequency": 50.095
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:32:15Z",
+   "frequency": 50.094
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:32:00Z",
+   "frequency": 50.099
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:31:45Z",
+   "frequency": 50.099
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:31:30Z",
+   "frequency": 50.098
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:31:15Z",
+   "frequency": 50.089
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:31:00Z",
+   "frequency": 50.089
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:30:45Z",
+   "frequency": 50.099
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:30:30Z",
+   "frequency": 50.11
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:30:15Z",
+   "frequency": 50.114
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:30:00Z",
+   "frequency": 50.118
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:29:45Z",
+   "frequency": 50.121
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:29:30Z",
+   "frequency": 50.14
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:29:15Z",
+   "frequency": 50.136
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:29:00Z",
+   "frequency": 50.13
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:28:45Z",
+   "frequency": 50.129
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:28:30Z",
+   "frequency": 50.127
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:28:15Z",
+   "frequency": 50.123
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:28:00Z",
+   "frequency": 50.121
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:27:45Z",
+   "frequency": 50.121
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:27:30Z",
+   "frequency": 50.116
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:27:15Z",
+   "frequency": 50.111
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:27:00Z",
+   "frequency": 50.103
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:26:45Z",
+   "frequency": 50.101
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:26:30Z",
+   "frequency": 50.104
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:26:15Z",
+   "frequency": 50.111
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:26:00Z",
+   "frequency": 50.107
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:25:45Z",
+   "frequency": 50.103
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:25:30Z",
+   "frequency": 50.096
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:25:15Z",
+   "frequency": 50.089
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:25:00Z",
+   "frequency": 50.091
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:24:45Z",
+   "frequency": 50.101
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:24:30Z",
+   "frequency": 50.101
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:24:15Z",
+   "frequency": 50.098
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:24:00Z",
+   "frequency": 50.091
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:23:45Z",
+   "frequency": 50.09
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:23:30Z",
+   "frequency": 50.089
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:23:15Z",
+   "frequency": 50.084
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:23:00Z",
+   "frequency": 50.087
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:22:45Z",
+   "frequency": 50.082
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:22:30Z",
+   "frequency": 50.073
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:22:15Z",
+   "frequency": 50.058
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:22:00Z",
+   "frequency": 50.064
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:21:45Z",
+   "frequency": 50.075
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:21:30Z",
+   "frequency": 50.065
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:21:15Z",
+   "frequency": 50.069
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:21:00Z",
+   "frequency": 50.064
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:20:45Z",
+   "frequency": 50.063
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:20:30Z",
+   "frequency": 50.06
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:20:15Z",
+   "frequency": 50.082
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:20:00Z",
+   "frequency": 50.076
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:19:45Z",
+   "frequency": 50.075
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:19:30Z",
+   "frequency": 50.067
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:19:15Z",
+   "frequency": 50.065
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:19:00Z",
+   "frequency": 50.055
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:18:45Z",
+   "frequency": 50.053
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:18:30Z",
+   "frequency": 50.047
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:18:15Z",
+   "frequency": 50.043
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:18:00Z",
+   "frequency": 50.048
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:17:45Z",
+   "frequency": 50.042
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:17:30Z",
+   "frequency": 50.064
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:17:15Z",
+   "frequency": 50.072
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:17:00Z",
+   "frequency": 50.041
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:16:45Z",
+   "frequency": 50.036
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:16:30Z",
+   "frequency": 50.028
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:16:15Z",
+   "frequency": 50.024
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:16:00Z",
+   "frequency": 50.02
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:15:45Z",
+   "frequency": 50.03
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:15:30Z",
+   "frequency": 50.019
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:15:15Z",
+   "frequency": 50.02
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:15:00Z",
+   "frequency": 50.012
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:14:45Z",
+   "frequency": 50.012
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:14:30Z",
+   "frequency": 49.965
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:14:15Z",
+   "frequency": 49.966
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:14:00Z",
+   "frequency": 49.995
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:13:45Z",
+   "frequency": 50.004
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:13:30Z",
+   "frequency": 49.993
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:13:15Z",
+   "frequency": 49.974
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:13:00Z",
+   "frequency": 49.967
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:12:45Z",
+   "frequency": 49.953
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:12:30Z",
+   "frequency": 49.931
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:12:15Z",
+   "frequency": 49.928
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:12:00Z",
+   "frequency": 49.927
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:11:45Z",
+   "frequency": 49.932
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:11:30Z",
+   "frequency": 49.916
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:11:15Z",
+   "frequency": 49.911
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:11:00Z",
+   "frequency": 49.896
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:10:45Z",
+   "frequency": 49.895
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:10:30Z",
+   "frequency": 49.898
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:10:15Z",
+   "frequency": 49.895
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:10:00Z",
+   "frequency": 49.888
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:09:45Z",
+   "frequency": 49.885
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:09:30Z",
+   "frequency": 49.889
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:09:15Z",
+   "frequency": 49.89
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:09:00Z",
+   "frequency": 49.897
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:08:45Z",
+   "frequency": 49.907
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:08:30Z",
+   "frequency": 49.919
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:08:15Z",
+   "frequency": 49.93
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:08:00Z",
+   "frequency": 49.921
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:07:45Z",
+   "frequency": 49.927
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:07:30Z",
+   "frequency": 49.929
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:07:15Z",
+   "frequency": 49.921
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:07:00Z",
+   "frequency": 49.933
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:06:45Z",
+   "frequency": 49.935
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:06:30Z",
+   "frequency": 49.905
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:06:15Z",
+   "frequency": 49.905
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:06:00Z",
+   "frequency": 49.916
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:05:45Z",
+   "frequency": 49.932
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:05:30Z",
+   "frequency": 49.929
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:05:15Z",
+   "frequency": 49.921
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:05:00Z",
+   "frequency": 49.924
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:04:45Z",
+   "frequency": 49.939
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:04:30Z",
+   "frequency": 49.938
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:04:15Z",
+   "frequency": 49.945
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:04:00Z",
+   "frequency": 49.957
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:03:45Z",
+   "frequency": 49.959
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:03:30Z",
+   "frequency": 49.964
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:03:15Z",
+   "frequency": 49.96
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:03:00Z",
+   "frequency": 49.962
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:02:45Z",
+   "frequency": 49.955
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:02:30Z",
+   "frequency": 49.96
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:02:15Z",
+   "frequency": 49.94
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:02:00Z",
+   "frequency": 49.961
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:01:45Z",
+   "frequency": 49.979
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:01:30Z",
+   "frequency": 49.969
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:01:15Z",
+   "frequency": 49.968
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:01:00Z",
+   "frequency": 49.971
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:00:45Z",
+   "frequency": 49.968
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:00:30Z",
+   "frequency": 49.989
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:00:15Z",
+   "frequency": 50.056
+  },
+  {
+   "dataset": "FREQ",
+   "measurementTime": "2026-12-12T00:00:00Z",
+   "frequency": 50.134
+  }
+ ]
+}
