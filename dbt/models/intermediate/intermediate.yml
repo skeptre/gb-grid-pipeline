@@ -1,0 +1,69 @@
+version: 2
+
+models:
+  - name: int_generation_by_fuel
+    description: Silver generation with the fuel category from the fuel_types seed.
+    columns:
+      - name: generation_mw
+        description: >
+          Must not be negative for generators. Interconnectors and pumped
+          storage (is_flow) go negative when power flows out, which is normal.
+        data_tests:
+          - non_negative:
+              config:
+                where: "not is_flow"
+      - name: fuel_type
+        data_tests:
+          # A fuel type Elexon adds later is a warning, not a failure:
+          # add it to seeds/fuel_types.csv.
+          - relationships:
+              arguments:
+                to: ref('fuel_types')
+                field: fuel_type
+              config:
+                severity: warn
+
+  - name: int_settlement_days
+    description: Each settlement date with data, and how many half hours it should have.
+    columns:
+      - name: expected_periods
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [46, 48, 50]
+                quote: false
+
+unit_tests:
+  - name: expected_periods_follow_uk_clock_changes
+    description: 46 half hours when the clocks go forward, 50 when they go back, 48 otherwise.
+    model: int_settlement_days
+    given:
+      - input: ref('silver_generation_by_fuel')
+        rows:
+          - {settlement_date: 2026-03-29}
+          - {settlement_date: 2026-10-25}
+      - input: ref('silver_demand')
+        rows:
+          - {settlement_date: 2026-12-09}
+          - {settlement_date: 2026-10-25}
+    expect:
+      rows:
+        - {settlement_date: 2026-03-29, expected_periods: 46}
+        - {settlement_date: 2026-10-25, expected_periods: 50}
+        - {settlement_date: 2026-12-09, expected_periods: 48}
+
+  - name: unknown_interconnector_counts_as_a_flow
+    description: A fuel type missing from the seed still gets a sensible category.
+    model: int_generation_by_fuel
+    given:
+      - input: ref('silver_generation_by_fuel')
+        rows:
+          - {settlement_date: 2026-12-09, settlement_period: 1, fuel_type: INTNEW, generation_mw: -500}
+          - {settlement_date: 2026-12-09, settlement_period: 1, fuel_type: WIND, generation_mw: 9000}
+      - input: ref('fuel_types')
+        rows:
+          - {fuel_type: WIND, category: renewable, is_flow: false, is_renewable: true}
+    expect:
+      rows:
+        - {fuel_type: INTNEW, category: interconnector, is_flow: true, is_known_fuel: false}
+        - {fuel_type: WIND, category: renewable, is_flow: false, is_known_fuel: true}

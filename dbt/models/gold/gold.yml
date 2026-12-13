@@ -1,0 +1,75 @@
+version: 2
+
+models:
+  - name: gold_generation_halfhourly
+    description: >
+      Generation mix and demand per half hour. Shares are of
+      transmission-metered generation (most solar is not metered here).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [settlement_date, settlement_period]
+    columns:
+      - name: total_generation_mw
+        data_tests: [non_negative]
+      - name: renewable_share_pct
+        data_tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 100}
+
+  - name: gold_daily_summary
+    description: One row per UK settlement day.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [settlement_date]
+
+  - name: gold_wind_forecast_error
+    description: Wind forecast error (MAE and bias, MW) by day and forecast horizon.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [forecast_for_date, horizon_bucket]
+    columns:
+      - name: horizon_bucket
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['0-6h', '6-12h', '12-24h', '24h+']
+
+  - name: gold_frequency_halfhourly
+    description: Grid frequency per half hour, with time outside 49.8-50.2 Hz.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [period_start]
+
+  - name: gold_carbon_regional_daily
+    description: Average, lowest and highest forecast carbon intensity per region per UK day.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [forecast_date, region_id]
+
+unit_tests:
+  - name: wind_forecast_error_by_horizon
+    description: >
+      Forecast 1000 MW, actual hour average 900 MW (two half hours of 800 and
+      1000): error +100 MW. Made 3 hours ahead, so the 0-6h bucket.
+    model: gold_wind_forecast_error
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('silver_wind_forecast')
+        rows:
+          - {publish_time: '2026-12-12 09:00:00+00', start_time: '2026-12-12 12:00:00+00',
+             generation_mw: 1000, horizon_hours: 3}
+      - input: ref('int_generation_by_fuel')
+        rows:
+          - {fuel_type: WIND, start_time: '2026-12-12 12:00:00+00', generation_mw: 800}
+          - {fuel_type: WIND, start_time: '2026-12-12 12:30:00+00', generation_mw: 1000}
+    expect:
+      rows:
+        - {forecast_for_date: 2026-12-12, horizon_bucket: '0-6h', forecasts: 1,
+           mae_mw: 100.0, bias_mw: 100.0}

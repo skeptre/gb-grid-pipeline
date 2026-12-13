@@ -1,6 +1,6 @@
 name: CI
 
-# Lint and tests on every pull request. There is no branch filter on purpose:
+# Lint, tests and a full dbt build on every pull request. There is no branch filter on purpose:
 # the phase pull requests are stacked, so most of them target another phase
 # branch, not master.
 
@@ -63,3 +63,8 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
+
+      # Load every recorded API sample into a fresh database, then build and
+      # test all dbt models on it (includes the 46- and 50-period days).
+      - name: dbt build on the recorded samples
+        run: scripts/dbt_ci.sh

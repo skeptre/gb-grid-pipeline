@@ -1,0 +1,16 @@
+# Uses the same libpq variables as the Python code (PGHOST, PGUSER, ...),
+# so there is one set of database settings for the whole project.
+gb_grid:
+  target: default
+  outputs:
+    default:
+      type: postgres
+      host: "{{ env_var('PGHOST') }}"
+      port: "{{ env_var('PGPORT', '5432') | int }}"
+      user: "{{ env_var('PGUSER') }}"
+      password: "{{ env_var('PGPASSWORD') }}"
+      dbname: "{{ env_var('PGDATABASE') }}"
+      sslmode: "{{ env_var('PGSSLMODE', 'prefer') }}"
+      schema: analytics
+      threads: 4
+      connect_timeout: 30

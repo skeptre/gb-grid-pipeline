@@ -1,0 +1,30 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Raw API rows, loaded by `gridpipe`. Each table is a log of versions:
+      a revised figure is a new row. `ingested_at` is when a version arrived.
+    schema: bronze
+    config:
+      loaded_at_field: ingested_at
+      # Hourly runs: warn when nothing new for 2 hours, fail after 6.
+      freshness:
+        warn_after: {count: 2, period: hour}
+        error_after: {count: 6, period: hour}
+    tables:
+      - name: elexon_fuelhh
+        description: Half-hourly generation by fuel type (Elexon FUELHH), MW.
+      - name: elexon_demand
+        description: Initial demand outturn (Elexon INDO and ITSDO), MW.
+      - name: elexon_windfor
+        description: Wind generation forecasts (Elexon WINDFOR), hourly, MW. Every publish kept.
+        config:
+          # Published a few times a day, so quiet spells are normal.
+          freshness:
+            warn_after: {count: 6, period: hour}
+            error_after: {count: 12, period: hour}
+      - name: elexon_freq
+        description: Grid frequency every 15 seconds (Elexon FREQ), Hz.
+      - name: carbon_regional
+        description: Regional carbon intensity forecasts (NESO), gCO2/kWh. Beta endpoint.

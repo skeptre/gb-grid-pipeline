@@ -1,0 +1,49 @@
+name: gb_grid
+version: '1.0.0'
+config-version: 2
+profile: gb_grid
+
+model-paths: [models]
+seed-paths: [seeds]
+test-paths: [tests]
+macro-paths: [macros]
+target-path: target
+clean-targets: [target, logs]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Data-quality checks look at recent days only, so one old gap does not
+  # fail every run forever. CI widens them to cover the recorded samples.
+  period_check_start: null      # null = 8 days before today (UK local date)
+  missing_day_check_days: 7     # recent days that must have data at all
+  # Gold re-aggregates this many days back on each run, to pick up revisions.
+  gold_lookback_days: 7
+
+models:
+  gb_grid:
+    silver:
+      +schema: silver
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    gold:
+      +schema: gold
+
+seeds:
+  gb_grid:
+    +schema: silver
+    fuel_types:
+      +column_types:
+        fuel_type: text
+        category: text
+        is_flow: boolean
+        is_renewable: boolean
+
+data_tests:
+  gb_grid:
+    # Failing rows are saved in schema dq_failures, one table per test, so
+    # every failure can be inspected with its rows.
+    +store_failures: true
+    +schema: dq_failures
