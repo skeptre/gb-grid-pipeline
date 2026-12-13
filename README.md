@@ -1,30 +1,188 @@
 # gb-grid-pipeline
 
-A data pipeline for live data from the Great Britain electricity grid.
+A data pipeline for live data from the Great Britain electricity grid. Every
+hour it loads generation by fuel type, demand, wind forecasts, grid
+frequency and regional carbon intensity forecasts into PostgreSQL on Azure.
+It keeps every revision of every figure, models and tests the data with
+dbt, raises an alert when a run fails, and publishes a status page.
 
-Every hour it loads half-hourly generation by fuel type, demand, wind
-forecasts, grid frequency and regional carbon intensity forecasts. It keeps
-every revision of every figure, tests the data with dbt, raises an alert when
-a run fails, and publishes a small status page.
+- **Status page:** published to GitHub Pages once it is switched on (see [Running it](#running-it))
+- **Stack:** Python 3.11, PostgreSQL 16, dbt, GitHub Actions, Azure (Bicep, PostgreSQL Flexible Server, Blob Storage, Entra OIDC)
 
-It runs on Azure (PostgreSQL and Blob Storage), scheduled by GitHub Actions.
+## How it works
 
-**Status: under construction.** The pieces arrive as a stack of pull requests:
+```mermaid
+flowchart LR
+    subgraph APIs["Public APIs (no key)"]
+        E["Elexon Insights<br/>generation, demand,<br/>wind forecasts, frequency"]
+        C["NESO Carbon Intensity<br/>regional forecasts"]
+    end
+    subgraph GHA["GitHub Actions, hourly"]
+        R["gridpipe run"]
+        D["dbt build<br/>+ freshness"]
+        S["gridpipe status"]
+    end
+    subgraph AZ["Azure"]
+        B[("Blob Storage<br/>raw responses")]
+        P[("PostgreSQL 16<br/>bronze, silver, gold")]
+    end
+    E --> R
+    C --> R
+    R -->|exact bytes, gzip| B
+    R -->|new versions only| P
+    P --> D --> P
+    P --> S --> GP["Status page<br/>GitHub Pages"]
+    GHA -->|run fails| I["GitHub issue"]
+```
 
-| PR | Phase | What |
+**One idea holds it together: bronze is a log of versions.** Each row
+stores a hash of its values, and `(key, hash)` is unique.
+- The same figure fetched again has the same hash, so nothing is added. Re-runs change nothing.
+- A revised figure has a new hash, so exactly one new row is added.
+- Silver keeps the newest version of each key.
+
+Every hour the pipeline looks back 24 hours (7 days in the 02:00 UTC run)
+so it catches late revisions. That is cheap, because unchanged rows are
+skipped.
+
+### One run
+
+```mermaid
+sequenceDiagram
+    participant GH as GitHub Actions
+    participant AZ as Azure
+    participant PG as PostgreSQL
+    participant API as Elexon + NESO
+    GH->>AZ: sign in with OIDC (no stored secret)
+    GH->>AZ: open the DB firewall for this runner's IP only
+    GH->>PG: migrations
+    loop each source, each window
+        GH->>API: fetch (retries on 429, 5xx, timeouts)
+        GH->>AZ: save raw response to Blob
+        GH->>PG: insert new versions, quarantine bad records
+    end
+    GH->>PG: dbt build (silver, gold, 40 tests)
+    GH->>PG: dbt source freshness
+    GH->>GH: status page, alert or recover
+    GH->>AZ: close the firewall rule
+```
+
+## Data
+
+| Source | What | Grain |
 | --- | --- | --- |
-| 0 | Azure | Infrastructure as code and a one-command deploy |
-| 1 | Ingest | API client, raw archive, bronze tables, watermarks, backfill |
-| 2 | dbt | Silver and gold models, data tests, freshness |
-| 3 | Schedule | Hourly run in Azure |
-| 4 | Monitoring | Alerts, test history, status page, runbook |
-| 5 | Hardening | Docker image, Dependabot, decision notes, full write-up |
+| Elexon FUELHH | Generation by fuel type (20 types, including 10 interconnectors and pumped storage), MW | half hour × fuel |
+| Elexon demand outturn | National demand (INDO) and transmission demand (ITSDO), MW | half hour |
+| Elexon WINDFOR | Wind generation forecasts, every publish kept, MW | publish × hour |
+| Elexon FREQ | Grid frequency, Hz | 15 seconds |
+| NESO Carbon Intensity | Forecast gCO2/kWh and generation mix for 14 regions + England, Scotland, Wales, GB | half hour × region |
 
-- Azure setup: [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md)
+### Gold tables
 
-## Data sources
+| Table | One row per |
+| --- | --- |
+| `gold_generation_halfhourly` | half hour: generation mix, net imports, wind and renewable share, demand |
+| `gold_daily_summary` | UK day: half hours present vs expected, MWh, wind share, peak demand, GB carbon, frequency excursions |
+| `gold_wind_forecast_error` | day × forecast horizon: mean absolute error and bias of wind forecasts |
+| `gold_frequency_halfhourly` | half hour: min, max and mean Hz, seconds outside 49.8–50.2 Hz |
+| `gold_carbon_regional_daily` | day × region: mean, min and max forecast carbon intensity |
 
-- Elexon Insights Solution API (BMRS data). No API key.
-- NESO Carbon Intensity API. No API key. CC BY 4.0.
+### Numbers
 
-Exact attribution statements are added with the full write-up.
+From the recorded real API responses used in the tests (9 Dec 2026 and the two 2026 clock-change days):
+
+| | |
+| --- | --- |
+| Generation rows on a normal day | 960 (20 fuel types × 48 half hours) |
+| Half hours on 29 Mar 2026 / 25 Oct 2026 | 46 / 50, both passing the period-count test |
+| Wind share of metered generation, 9 Dec 2026 | 37.1% |
+| Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
+| Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
+| Tests | 75 pytest tests; dbt: 37 data tests + 3 unit tests |
+
+From live runs: *pending the first week in Azure* (rows per day, run time,
+revisions caught, test pass rate). These come from the status page's
+`status.json`.
+
+## Data quality
+
+| Check | Where | Fails the run? |
+| --- | --- | --- |
+| Records that cannot be parsed (missing field, wrong type, settlement period that breaks UK clock rules, impossible frequency) | ingest → `ops.quarantine` with a reason | no, counted on the status page |
+| Unique keys, not null, value ranges, accepted values | dbt | yes |
+| Generators never negative (interconnectors and pumped storage may be) | dbt | yes |
+| Every day has exactly 46, 48 or 50 half hours | dbt | yes |
+| No recent day missing | dbt | yes |
+| A fuel type Elexon adds later | dbt | warning |
+| Frequency outside 49.5–50.5 Hz (a real grid event) | dbt | warning |
+| No new rows for 6 h (wind forecasts 12 h) | dbt source freshness | yes |
+
+Failing dbt tests store their rows in schema `dq_failures`. Every test
+result is kept in `ops.dbt_test_results` for a pass-rate history.
+
+## Running it
+
+**In Azure:** see [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md). One script
+(`infra/deploy.ps1`) creates everything and sets the GitHub secrets. Then run
+the *Pipeline* workflow once, plus a backfill. To publish the status page:
+Settings → Pages → Source: GitHub Actions, and set the repository variable
+`STATUS_PAGE_ENABLED` to `true`.
+
+**When something breaks:** [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+**Locally**, with PostgreSQL 16 and [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv sync
+cp .env.example .env            # fill in PG* settings
+uv run gridpipe --env-file .env migrate
+uv run gridpipe --env-file .env run
+uv run gridpipe --env-file .env backfill --start 2026-12-01 --end 2026-12-07
+DBT_PROJECT_DIR=dbt DBT_PROFILES_DIR=dbt uv run dbt build
+```
+
+`dbt` reads the same `PG*` variables, so export them (or source `.env`) in
+your shell first.
+
+**Tests** (they never call the live APIs; they use recorded responses):
+
+```bash
+# database tests run only when PGDATABASE ends with _test
+PGDATABASE=gridpipe_test uv run pytest
+PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
+```
+
+**Docker:**
+
+```bash
+docker build -t gb-grid-pipeline .
+docker run --rm --env-file .env.azure gb-grid-pipeline run
+```
+
+## Repository map
+
+| Path | What |
+| --- | --- |
+| `src/gridpipe/` | the `gridpipe` CLI: sources, HTTP client, loader, ingest flow, status page |
+| `src/gridpipe/migrations/` | versioned SQL for the `ops` and `bronze` schemas |
+| `dbt/` | silver, intermediate and gold models, tests, the fuel type seed |
+| `tests/` | pytest suite and recorded API responses |
+| `infra/` | Bicep and the deploy and teardown scripts |
+| `.github/workflows/` | CI, the hourly pipeline, the sample recorder |
+| `docs/decisions/` | short notes on the main design choices |
+
+## Limits
+
+- FUELHH covers transmission-metered generation. Most solar is connected to
+  local networks and is not in it, so shares are "of metered generation".
+- The NESO regional endpoint is marked beta, and regional data has
+  forecasts only, no measured values.
+- The database password is a GitHub secret for now; see
+  [decision 0006](docs/decisions/0006-database-password-now-entra-later.md).
+
+## Data licences
+
+- Contains BMRS data © Elexon Limited copyright and database right 2026.
+  [Licence to use BMRS open data](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/).
+- Carbon intensity forecasts: NESO Carbon Intensity API, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- This is an independent project, not endorsed by Elexon or NESO.

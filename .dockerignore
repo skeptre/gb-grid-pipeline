@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.env
+.env.*
+data
+site
+tests
+docs
+infra
+scripts
+dbt/target
+dbt/logs
+**/__pycache__
+.pytest_cache
+.ruff_cache
