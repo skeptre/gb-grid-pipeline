@@ -1,0 +1,93 @@
+version: 2
+
+models:
+  - name: silver_generation_by_fuel
+    description: Latest version of half-hourly generation per fuel type (MW).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [settlement_date, settlement_period, fuel_type]
+    columns:
+      - name: settlement_date
+        data_tests: [not_null]
+      - name: settlement_period
+        data_tests:
+          - not_null
+          - value_between:
+              arguments: {min_value: 1, max_value: 50}
+      - name: fuel_type
+        data_tests: [not_null]
+      - name: generation_mw
+        data_tests: [not_null]
+
+  - name: silver_demand
+    description: Latest version of half-hourly demand outturn (MW).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [settlement_date, settlement_period]
+    columns:
+      - name: settlement_date
+        data_tests: [not_null]
+      - name: settlement_period
+        data_tests:
+          - not_null
+          - value_between:
+              arguments: {min_value: 1, max_value: 50}
+      - name: demand_mw
+        description: Initial national demand outturn (INDO).
+        data_tests: [non_negative]
+      - name: transmission_demand_mw
+        description: Initial transmission system demand outturn (ITSDO).
+        data_tests: [non_negative]
+
+  - name: silver_wind_forecast
+    description: Every published hourly wind forecast (MW), with how far ahead it was made.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [publish_time, start_time]
+    columns:
+      - name: generation_mw
+        data_tests: [not_null, non_negative]
+
+  - name: silver_frequency
+    description: Grid frequency every 15 seconds (Hz).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [measurement_time]
+    columns:
+      - name: frequency_hz
+        data_tests:
+          - not_null
+          # A working grid never leaves 45-55 Hz; outside that the data is wrong.
+          - value_between:
+              arguments: {min_value: 45, max_value: 55}
+          # Outside the 49.5-50.5 Hz statutory limits is rare and worth a look,
+          # but it is a real grid event, not bad data.
+          - value_between:
+              name: frequency_within_statutory_limits
+              arguments: {min_value: 49.5, max_value: 50.5}
+              config:
+                severity: warn
+
+  - name: silver_carbon_regional
+    description: Latest carbon intensity forecast per region and half hour (gCO2/kWh).
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [region_id, period_start]
+    columns:
+      - name: region_id
+        data_tests:
+          - not_null
+          - value_between:
+              arguments: {min_value: 1, max_value: 18}
+      - name: forecast_gco2_kwh
+        data_tests: [non_negative]
+      - name: intensity_index
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['very low', 'low', 'moderate', 'high', 'very high']
