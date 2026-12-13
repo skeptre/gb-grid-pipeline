@@ -1,0 +1,279 @@
+"""Build the public status page data (status.json) from the ops tables.
+
+The page is public, so this only publishes counts, times and test names.
+No raw records, no quarantined data, no server names.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+
+from gridpipe.timeutil import LONDON, periods_in_day
+
+PAGE = Path(__file__).parent / 'status_page' / 'index.html'
+RECENT_RUNS = 48
+
+BMRS_LICENCE = (
+    'https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/'
+    'copyright-licence-bmrs-data/'
+)
+
+
+def attribution(year: int) -> list[dict]:
+    """Credits the two data licences ask for, with links to the licences."""
+    return [
+        {
+            'text': f'Contains BMRS data © Elexon Limited copyright and database right {year}.',
+            'licence': 'Licence to use BMRS open data',
+            'url': BMRS_LICENCE,
+        },
+        {
+            'text': 'Carbon intensity forecasts: NESO Carbon Intensity API.',
+            'licence': 'CC BY 4.0',
+            'url': 'https://creativecommons.org/licenses/by/4.0/',
+        },
+        {
+            'text': 'This is an independent project, not endorsed by Elexon or NESO.',
+            'licence': None,
+            'url': None,
+        },
+    ]
+
+
+# name -> (bronze table, column for "newest period", key columns)
+SOURCES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    'fuelhh': (
+        'elexon_fuelhh', 'start_time', ('settlement_date', 'settlement_period', 'fuel_type')
+    ),
+    'demand': ('elexon_demand', 'start_time', ('settlement_date', 'settlement_period')),
+    'windfor': ('elexon_windfor', 'publish_time', ('publish_time', 'start_time')),
+    'freq': ('elexon_freq', 'measurement_time', ('measurement_time',)),
+    'carbon_regional': ('carbon_regional', 'period_start', ('region_id', 'period_start')),
+}
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+def _clean(record: dict | None) -> dict | None:
+    if record is None:
+        return None
+    return {key: _json_value(value) for key, value in record.items()}
+
+
+def _hide_server(text: str | None) -> str | None:
+    """Error messages can name the database server. Keep that off a public page."""
+    host = os.environ.get('PGHOST')
+    if text and host:
+        text = text.replace(host, '<database>')
+    return text
+
+
+def _last_run(cur) -> dict | None:
+    cur.execute(
+        """
+        SELECT run_id, status, trigger, started_at, finished_at,
+               round(extract(epoch FROM finished_at - started_at)) AS duration_s,
+               rows_fetched, rows_inserted, rows_quarantined, ci_run_url, error_message
+        FROM ops.pipeline_runs
+        WHERE trigger IN ('schedule', 'manual')
+        ORDER BY started_at DESC, run_id DESC
+        LIMIT 1
+        """
+    )
+    run = cur.fetchone()
+    if run:
+        run['error_message'] = _hide_server(run['error_message'])
+    return _clean(run)
+
+
+def _recent_runs(cur) -> list[dict]:
+    cur.execute(
+        """
+        SELECT run_id, started_at, status, trigger
+        FROM ops.pipeline_runs
+        WHERE trigger IN ('schedule', 'manual')
+        ORDER BY started_at DESC, run_id DESC
+        LIMIT %s
+        """,
+        (RECENT_RUNS,),
+    )
+    return [_clean(row) for row in reversed(cur.fetchall())]
+
+
+def _source(cur, name: str, table: str, time_column: str, key: tuple[str, ...]) -> dict:
+    relation = sql.Identifier('bronze', table)
+    cur.execute(
+        sql.SQL(
+            """
+            SELECT max({time_column}) AS newest_period,
+                   max(ingested_at) AS last_new_rows_at,
+                   count(*) FILTER (WHERE ingested_at > now() - interval '24 hours') AS rows_24h
+            FROM {relation}
+            """
+        ).format(time_column=sql.Identifier(time_column), relation=relation)
+    )
+    summary = cur.fetchone()
+    # A key with a new version in the last 7 days, and an older version before it.
+    matches = sql.SQL(' AND ').join(
+        sql.SQL('o.{c} = b.{c}').format(c=sql.Identifier(column)) for column in key
+    )
+    columns = sql.SQL(', ').join(sql.SQL('b.{}').format(sql.Identifier(c)) for c in key)
+    cur.execute(
+        sql.SQL(
+            """
+            SELECT count(DISTINCT ({columns})) AS revised_7d
+            FROM {relation} AS b
+            WHERE b.ingested_at > now() - interval '7 days'
+              AND EXISTS (SELECT 1 FROM {relation} AS o WHERE {matches} AND o.id < b.id)
+            """
+        ).format(columns=columns, relation=relation, matches=matches)
+    )
+    return {'name': name, **_clean(summary), **cur.fetchone()}
+
+
+def _dbt(cur) -> dict | None:
+    cur.execute(
+        """
+        WITH latest AS (
+            SELECT invocation_id, ran_at FROM ops.dbt_test_results
+            ORDER BY ran_at DESC LIMIT 1
+        )
+        SELECT
+            max(r.ran_at) AS ran_at,
+            count(*) FILTER (WHERE r.status = 'pass') AS passed,
+            count(*) FILTER (WHERE r.status = 'warn') AS warned,
+            count(*) FILTER (WHERE r.status = 'fail') AS failed,
+            count(*) FILTER (WHERE r.status IN ('error', 'runtime error')) AS errored,
+            coalesce(
+                array_agg(r.unique_id ORDER BY r.unique_id)
+                    FILTER (WHERE r.status NOT IN ('pass', 'skipped')),
+                '{}'
+            ) AS not_passing
+        FROM ops.dbt_test_results AS r
+        JOIN latest USING (invocation_id)
+        """
+    )
+    latest = cur.fetchone()
+    if not latest or latest['ran_at'] is None:
+        return None
+    cur.execute(
+        """
+        SELECT round(100.0 * count(*) FILTER (WHERE status = 'pass')
+                     / nullif(count(*) FILTER (WHERE status <> 'skipped'), 0), 1)
+               AS pass_rate_7d
+        FROM ops.dbt_test_results
+        WHERE ran_at > now() - interval '7 days'
+        """
+    )
+    result = _clean({**latest, **cur.fetchone()})
+    # Show test names without the project prefix.
+    result['not_passing'] = [name.split('.', 2)[-1] for name in latest['not_passing']]
+    return result
+
+
+def _quarantine(cur) -> dict:
+    cur.execute(
+        """
+        SELECT reason, count(*) AS records
+        FROM ops.quarantine
+        WHERE quarantined_at > now() - interval '24 hours'
+        GROUP BY reason
+        ORDER BY records DESC, reason
+        """
+    )
+    reasons = cur.fetchall()
+    return {'records_24h': sum(r['records'] for r in reasons), 'reasons_24h': reasons}
+
+
+def _today(conn: psycopg.Connection, now: datetime) -> dict:
+    """Today's settlement periods (UK local day), as far as they have loaded."""
+    day = now.astimezone(LONDON).date()
+    result = {'settlement_date': day.isoformat(), 'expected_periods': periods_in_day(day),
+              'periods': []}
+    try:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT g.settlement_period AS period, g.start_time, g.demand_mw,
+                       g.total_generation_mw, g.wind_mw, g.wind_share_pct,
+                       c.forecast_gco2_kwh AS gb_carbon_gco2_kwh
+                FROM gold.gold_generation_halfhourly AS g
+                LEFT JOIN silver.silver_carbon_regional AS c
+                    ON c.region_id = 18 AND c.period_start = g.start_time
+                WHERE g.settlement_date = %s
+                ORDER BY g.settlement_period
+                """,
+                (day,),
+            )
+            result['periods'] = [_clean(row) for row in cur.fetchall()]
+    except psycopg.errors.UndefinedTable:
+        pass  # dbt has not built gold yet
+    return result
+
+
+def _right_now(conn: psycopg.Connection) -> dict | None:
+    """The newest complete half hour, from the gold and silver tables (if built)."""
+    try:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT g.start_time AS period_start, g.demand_mw, g.wind_share_pct,
+                       g.renewable_share_pct, g.total_generation_mw,
+                       c.forecast_gco2_kwh AS gb_carbon_gco2_kwh
+                FROM gold.gold_generation_halfhourly AS g
+                LEFT JOIN silver.silver_carbon_regional AS c
+                    ON c.region_id = 18 AND c.period_start = g.start_time
+                WHERE g.demand_mw IS NOT NULL
+                ORDER BY g.start_time DESC
+                LIMIT 1
+                """
+            )
+            return _clean(cur.fetchone())
+    except psycopg.errors.UndefinedTable:
+        return None  # dbt has not built gold yet
+
+
+def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
+    now = now or datetime.now(UTC)
+    with conn.cursor(row_factory=dict_row) as cur:
+        last_run = _last_run(cur)
+        recent = _recent_runs(cur)
+        sources = [_source(cur, name, *details) for name, details in SOURCES.items()]
+        dbt = _dbt(cur)
+        quarantine = _quarantine(cur)
+    return {
+        'generated_at': _json_value(now),
+        'last_run': last_run,
+        'recent_runs': recent,
+        'sources': sources,
+        'dbt': dbt,
+        'quarantine': quarantine,
+        'right_now': _right_now(conn),
+        'today': _today(conn, now),
+        'repository': 'https://github.com/skeptre/gb-grid-pipeline',
+        'attribution': attribution(now.year),
+    }
+
+
+def write_site(out_dir: Path, status: dict) -> None:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / 'status.json').write_text(json.dumps(status, indent=1) + '\n', encoding='utf-8')
+    shutil.copyfile(PAGE, out_dir / 'index.html')
