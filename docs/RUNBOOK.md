@@ -1,0 +1,148 @@
+# Runbook
+
+What to do when the pipeline raises an alert. Each section: what you see,
+what it means, what to do.
+
+```mermaid
+flowchart TD
+    A["Issue: Pipeline failing since ..."] --> B["Open the run log<br/>(link in the issue)"]
+    B --> C{"Which step is red?"}
+    C -->|"Sign in / firewall /<br/>Wait for the database"| D["Azure side:<br/>see 'Database unreachable'"]
+    C -->|"Load new data"| E["An API or a parser:<br/>see 'A source failed'"]
+    C -->|"Build and test<br/>the models"| F["A data test failed:<br/>see 'Data test failed'"]
+    C -->|"Check data freshness"| G["No new rows for hours:<br/>see 'Stale data'"]
+```
+
+The alert is one GitHub issue with the label `pipeline-failure`, assigned
+to the repository owner. Later failures add comments to it. The next
+successful run closes it, so a closed issue means it recovered by itself.
+
+Useful queries (connect with the settings in `.env.azure`):
+
+```sql
+-- The last runs
+SELECT run_id, started_at, trigger, status, rows_inserted, error_message
+FROM ops.pipeline_runs ORDER BY started_at DESC LIMIT 10;
+
+-- What each API call returned in the last run
+SELECT source, window_start, window_end, rows_fetched, rows_inserted, rows_quarantined
+FROM ops.ingest_batches
+WHERE run_id = (SELECT max(run_id) FROM ops.pipeline_runs) ORDER BY batch_id;
+```
+
+## A source failed ("Load new data" is red)
+
+**You see:** the run summary line `FAILED: <source>: FetchError: ... HTTP 503`
+(or a timeout).
+
+**It means:** one API kept failing after 4 tries. The other sources still
+loaded, and dbt still ran for them. The failed source's watermark did not
+move, so the next run asks for the same data again.
+
+**Do:** usually nothing. Elexon and NESO have short outages; the next hourly
+run catches up through its look-back. If it fails for more than a few hours,
+check the API in a browser:
+- `https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELHH?settlementDateFrom=<today>&settlementDateTo=<today>&format=json`
+- `https://api.carbonintensity.org.uk/regional`
+
+If a source was down for more than **14 days**, a normal run only goes back
+14 days and logs `GAP: older data needs a backfill`. Run the workflow by
+hand with `backfill_start` / `backfill_end` set to the missing dates and
+`sources` set to that source.
+
+**If the error is `PayloadError`:** the API changed the shape of its
+response. Download one response, compare it with the recorded sample in
+`tests/fixtures/`, and update the parser in `src/gridpipe/sources/`.
+
+## Database unreachable
+
+**You see:** red at "Sign in to Azure", "Open the database firewall" or
+"Wait for the database".
+
+| Step | Likely cause | Fix |
+| --- | --- | --- |
+| Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed |
+| Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again (safe to repeat) |
+| Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
+
+## Data test failed ("Build and test the models" is red)
+
+**You see:** `FAIL` lines for one or more tests in the dbt log. The status
+page lists the tests that did not pass.
+
+**It means:** the data broke a rule. Every failing test saves its rows in
+schema `dq_failures`, one table per test, named after the test:
+
+```sql
+SELECT * FROM dq_failures.assert_expected_periods_per_day;
+```
+
+| Test | Meaning | Fix |
+| --- | --- | --- |
+| `assert_expected_periods_per_day` | A day has missing (or extra) half hours | Backfill that date. If the API itself is missing them, wait a day; Elexon fills gaps late |
+| `assert_no_missing_recent_days` | A whole recent day has no data | Backfill that date |
+| `non_negative_...` | A generator reported negative MW | Check whether a new fuel type should be a flow (`is_flow`) in `dbt/seeds/fuel_types.csv` |
+| `relationships_..._fuel_types` (warning) | Elexon added a fuel type | Add it to `dbt/seeds/fuel_types.csv` |
+| `unique_combination_...` | Two rows for one key | A bug in a silver model; rebuild with `dbt build --full-refresh --select <model>` after fixing |
+
+## Stale data ("Check data freshness" is red)
+
+**You see:** `ERROR STALE freshness of bronze.<table>`.
+
+**It means:** no new rows arrived for that source for 6 hours (12 for wind
+forecasts), even though the runs themselves worked. The API is up but
+serving old data, or every response repeats what is already stored.
+
+**Do:** check the source's newest period on the status page and in the API.
+If the API really has nothing new, wait. If it does, look for rows in
+quarantine (below).
+
+## Quarantine is filling up
+
+**You see:** the status page shows records set aside in the last 24 hours.
+
+```sql
+SELECT reason, count(*), min(quarantined_at), max(quarantined_at)
+FROM ops.quarantine GROUP BY reason ORDER BY count(*) DESC;
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `missing_field:<name>` | The API stopped sending a field |
+| `bad_type:<name>` | A field has a new type (for example text instead of a number) |
+| `period_out_of_range` / `period_time_mismatch` | Settlement period does not fit the UK clock rules for that date |
+| `implausible_value:frequency_hz` | Frequency outside 45-55 Hz, which a working grid never shows |
+
+Fix the parser, then load the saved raw responses again. Nothing was lost:
+every response is kept in Blob Storage under `raw/<source>/<yyyy>/<mm>/<dd>/`.
+Download the files and run `gridpipe replay --source <source> FILE...`.
+
+## The status page says "No update for N hours"
+
+The page itself noticed that it has not been refreshed. Either every run is
+failing before it reaches the database (there will be an open issue), or the
+runs stopped altogether:
+
+- **GitHub disabled the schedule.** GitHub turns off scheduled workflows
+  after 60 days without repository activity, and emails the owner first.
+  Re-enable it on the Actions tab (Pipeline → Enable workflow).
+- **The `AZURE_STORAGE_ACCOUNT` variable was deleted**, so the job skips
+  itself.
+
+To get an email when runs stop altogether, set the secret
+`HEALTHCHECK_URL` to a free check at healthchecks.io (period 1 hour, grace
+1 hour). Every successful run pings it, and it emails you when the pings stop.
+
+## Account and money
+
+- **Free trial:** upgrade the Azure subscription to pay-as-you-go within 30
+  days of sign-up, or Azure switches it off. Free amounts continue for 12
+  months after that.
+- **Budget alert:** after upgrading, run `infra/deploy.ps1 -BudgetEmail you@example.com`.
+- **Month 11:** decide whether to keep it running (billed from month 13) or
+  run `infra/teardown.ps1`.
+
+## Test the alerting
+
+Actions → Pipeline → Run workflow → tick `force_failure`. The run is
+recorded as failed, an issue opens, and the next normal run closes it.

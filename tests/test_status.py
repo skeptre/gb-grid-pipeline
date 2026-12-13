@@ -1,0 +1,86 @@
+import json
+from datetime import UTC, datetime
+
+from gridpipe.config import Settings
+from gridpipe.dbt_results import record_dbt_results
+from gridpipe.ingest import replay
+from gridpipe.status import build_status, write_site
+from tests.conftest import FIXTURES
+
+NOW = datetime(2026, 12, 9, 19, 5, tzinfo=UTC)
+
+
+def run_results(tmp_path, invocation='inv-1', statuses=('pass', 'pass', 'fail')):
+    results = [
+        {'unique_id': f'test.gb_grid.check_{i}', 'status': s, 'failures': int(s == 'fail'),
+         'message': None, 'execution_time': 0.0123}
+        for i, s in enumerate(statuses)
+    ]
+    results.append({'unique_id': 'model.gb_grid.silver_demand', 'status': 'success',
+                    'execution_time': 0.2})
+    results.append({'unique_id': 'unit_test.gb_grid.int_settlement_days.clock', 'status': 'pass',
+                    'execution_time': 0.1})
+    path = tmp_path / f'{invocation}.json'
+    path.write_text(json.dumps({
+        'metadata': {'invocation_id': invocation, 'generated_at': '2026-12-09T19:04:00.5Z'},
+        'results': results,
+    }))
+    return path
+
+
+def test_record_dbt_results_keeps_tests_only_and_once(db_conn, tmp_path):
+    path = run_results(tmp_path)
+    assert record_dbt_results(db_conn, path) == 4  # 3 data tests + 1 unit test, no model
+    assert record_dbt_results(db_conn, path) == 0  # same invocation again: nothing new
+    kinds = dict(db_conn.execute(
+        'SELECT resource_type, count(*) FROM ops.dbt_test_results GROUP BY 1'
+    ).fetchall())
+    assert kinds == {'test': 3, 'unit_test': 1}
+
+
+def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
+    settings = Settings(data_dir=tmp_path)
+    replay(settings, 'fuelhh', [FIXTURES / 'fuelhh_2026-12-09.json'], conn=db_conn)
+    db_conn.execute(
+        "INSERT INTO ops.pipeline_runs (trigger, status, finished_at, rows_inserted, error_message) "
+        "VALUES ('schedule', 'failed', now(), 5, 'could not reach db.example.test')"
+    )
+    record_dbt_results(db_conn, run_results(tmp_path))
+    monkeypatch.setenv('PGHOST', 'db.example.test')
+
+    status = build_status(db_conn, now=NOW)
+
+    assert status['generated_at'] == '2026-12-09T19:05:00Z'
+    assert status['last_run']['status'] == 'failed'
+    # The server name never reaches the public page.
+    assert 'db.example.test' not in status['last_run']['error_message']
+    assert [r['trigger'] for r in status['recent_runs']] == ['schedule']  # replay runs left out
+    fuel = next(s for s in status['sources'] if s['name'] == 'fuelhh')
+    assert fuel['rows_24h'] == 960 and fuel['revised_7d'] == 0
+    assert fuel['newest_period'] == '2026-12-09T23:30:00Z'
+    assert status['dbt']['passed'] == 3 and status['dbt']['failed'] == 1
+    assert status['dbt']['not_passing'] == ['check_2']
+    assert status['quarantine'] == {'records_24h': 0, 'reasons_24h': []}
+    assert status['today']['settlement_date'] == '2026-12-09'
+    assert status['today']['expected_periods'] == 48
+    assert status['right_now'] is None  # gold not built in this test
+    assert 'Elexon Limited copyright and database right 2026' in status['attribution'][0]['text']
+    json.dumps(status)  # everything is JSON-ready
+
+    write_site(tmp_path / 'site', status)
+    assert (tmp_path / 'site' / 'index.html').read_text().startswith('<!DOCTYPE html>')
+    assert json.loads((tmp_path / 'site' / 'status.json').read_text()) == status
+
+
+def test_revisions_are_counted(db_conn, tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    original = FIXTURES / 'fuelhh_2026-12-09.json'
+    payload = json.loads(original.read_text())
+    payload['data'][0]['generation'] += 10
+    payload['data'][1]['generation'] += 10
+    revised = tmp_path / 'revised.json'
+    revised.write_text(json.dumps(payload))
+    replay(settings, 'fuelhh', [original, revised], conn=db_conn)
+
+    fuel = next(s for s in build_status(db_conn, now=NOW)['sources'] if s['name'] == 'fuelhh')
+    assert fuel['revised_7d'] == 2

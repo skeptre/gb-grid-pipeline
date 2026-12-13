@@ -4,6 +4,9 @@ name: Pipeline
 #   - Every hour at minute 17: load new data, build and test the models.
 #   - By hand (Actions -> Pipeline -> Run workflow): the same, or a backfill
 #     of past days when backfill_start is filled in.
+#   - A failed run opens a GitHub issue (or comments on the open one); the
+#     next good run closes it. The status page is published to GitHub Pages
+#     when the repository variable STATUS_PAGE_ENABLED is 'true'.
 #
 # Needs infra/deploy.ps1 to have been run once. Until the AZURE_STORAGE_ACCOUNT
 # repository variable exists, the job skips itself instead of failing.
@@ -26,10 +29,14 @@ on:
         description: 'Sources to load: all, or a comma-separated list (fuelhh,demand,windfor,freq,carbon_regional).'
         required: false
         default: 'all'
+      force_failure:
+        description: 'Test the alerting: record this run as failed.'
+        type: boolean
+        required: false
+        default: false
 
-permissions:
-  id-token: write   # lets the job ask GitHub for the OIDC token Azure trusts
-  contents: read
+# Nothing by default; each job asks for only what it needs.
+permissions: {}
 
 # One run at a time. A run that is still going makes the next one wait.
 # This also keeps the silver models' "new ids only" rule safe.
@@ -42,6 +49,11 @@ jobs:
     if: ${{ vars.AZURE_STORAGE_ACCOUNT != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.backfill_start != '' && 120 || 30 }}
+    permissions:
+      id-token: write   # lets the job ask GitHub for the OIDC token Azure trusts
+      contents: read
+    outputs:
+      page_ready: ${{ steps.page.outcome == 'success' }}
 
     env:
       PGHOST: ${{ vars.PGHOST }}
@@ -59,6 +71,7 @@ jobs:
       DBT_PROJECT_DIR: dbt
       DBT_PROFILES_DIR: dbt
       DBT_USE_COLORS: 'false'
+      HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
 
     steps:
       - name: Checkout code
@@ -115,7 +128,11 @@ jobs:
         if: ${{ inputs.backfill_start == '' }}
         env:
           TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
-        run: uv run gridpipe run --trigger "$TRIGGER"
+          FORCE_FAILURE: ${{ inputs.force_failure }}
+        run: |
+          args=(--trigger "$TRIGGER")
+          if [ "$FORCE_FAILURE" = "true" ]; then args+=(--fail-on-purpose); fi
+          uv run gridpipe run "${args[@]}"
 
       # Inputs reach the shell as environment variables, never pasted into
       # the script, so a typed value cannot run as a command.
@@ -131,8 +148,14 @@ jobs:
       # Runs even when one source failed to load, so the others still reach
       # silver and gold. The job is still marked failed.
       - name: Build and test the models (dbt)
+        id: dbt
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: uv run dbt build
+
+      # Keep every test result (pass or fail) for the history on the status page.
+      - name: Keep the dbt test results
+        if: ${{ !cancelled() && steps.dbt.outcome != 'skipped' && hashFiles('dbt/target/run_results.json') != '' }}
+        run: uv run gridpipe record-dbt-results dbt/target/run_results.json
 
       # Gold re-aggregates only recent days. A backfill adds old days, so
       # rebuild gold in full afterwards.
@@ -140,12 +163,104 @@ jobs:
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' && inputs.backfill_start != '' }}
         run: uv run dbt build --full-refresh --select path:models/gold
 
+      # Fails the job (and so raises the alert) when a source has had no new
+      # rows for 6 hours (12 for wind forecasts).
       - name: Check data freshness
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
         run: uv run dbt source freshness
+
+      - name: Build the status page
+        id: status
+        if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        run: uv run gridpipe status --out site
+
+      - name: Upload the status page
+        id: page
+        if: ${{ !cancelled() && steps.status.outcome == 'success' && vars.STATUS_PAGE_ENABLED == 'true' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      # Optional dead man's switch: an outside service (for example
+      # healthchecks.io) emails you when these pings stop, which also covers
+      # the case where GitHub stops running the schedule altogether.
+      - name: Ping the health check
+        if: ${{ success() && env.HEALTHCHECK_URL != '' }}
+        run: curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL" > /dev/null
 
       - name: Close the database firewall
         if: ${{ always() }}
         run: |
           az rest --method delete \
             --url "$FIREWALL_RULES_URL/$RULE_NAME?api-version=$FIREWALL_API_VERSION" || true
+
+  publish-status:
+    needs: run
+    if: ${{ !cancelled() && vars.STATUS_PAGE_ENABLED == 'true' && needs.run.outputs.page_ready == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v5
+
+  alert:
+    needs: run
+    if: ${{ !cancelled() && needs.run.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RUNBOOK: ${{ github.server_url }}/${{ github.repository }}/blob/master/docs/RUNBOOK.md
+    steps:
+      # One open issue at a time: later failures add a comment to it, so a
+      # long outage does not open 24 issues a day.
+      - name: Open or update the failure issue
+        run: |
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          gh label create pipeline-failure --color B3261E \
+            --description 'The hourly pipeline is failing' --force
+          open=$(gh issue list --label pipeline-failure --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still failing at $now: $RUN_URL"
+          else
+            printf '%s\n' \
+              "The pipeline run at $now failed." \
+              '' \
+              "- Run log: $RUN_URL" \
+              "- What to do: $RUNBOOK" \
+              '' \
+              'This issue closes by itself after the next successful run.' > body.md
+            gh issue create --title "Pipeline failing since $now" \
+              --label pipeline-failure --assignee "$OWNER" --body-file body.md
+          fi
+
+  recover:
+    needs: run
+    if: ${{ !cancelled() && needs.run.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Close the failure issue
+        run: |
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          for number in $(gh issue list --label pipeline-failure --state open --json number --jq '.[].number'); do
+            gh issue close "$number" --comment "Recovered at $now: $RUN_URL"
+          done
