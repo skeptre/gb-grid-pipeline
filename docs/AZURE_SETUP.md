@@ -120,8 +120,9 @@ merging before you deploy does not produce failed runs.
 
 Then, on GitHub: **Actions → Pipeline → Run workflow**.
 
-1. **First run, empty fields.** Loads the last 48 hours of every source and
-   builds the models. About 3 to 5 minutes.
+1. **First run, empty fields.** Loads the last 9 days of every source and
+   builds the models (9 days is what the data checks look at, so the first
+   run can pass on its own). About 5 minutes.
 2. **History (backfill).** Run it again with:
    - `backfill_start` = `2026-01-01`, `sources` = `fuelhh,demand,windfor,carbon_regional`
      (covers both 2026 clock changes)

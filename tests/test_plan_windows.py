@@ -10,9 +10,9 @@ def span(windows):
     return windows[0].start, windows[-1].end
 
 
-def test_first_run_goes_back_48_hours():
+def test_first_run_goes_back_9_days():
     windows, gap = plan_windows(SOURCES['fuelhh'], None, NOW)
-    assert span(windows) == (NOW - timedelta(hours=48), NOW)
+    assert span(windows) == (NOW - timedelta(days=9), NOW)
     assert gap is False
 
 
