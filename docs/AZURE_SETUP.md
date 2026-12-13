@@ -164,7 +164,7 @@ freshness` → close the firewall.
 | --- | --- | --- |
 | "PostgreSQL is restricted in uksouth" | New subscriptions cannot create PostgreSQL in every region | Run again with `-PostgresLocation ukwest` (or another open region) |
 | Deploy fails on a role assignment with "does not exist" | The new identity or custom role has not reached every Azure directory server yet | Wait a minute and run the script again |
-| Workflow fails at "Sign in to Azure" with "No matching federated identity record found" | The credential trusts `master` only | Run the workflow from `master` |
+| Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again: it registers both subject formats. Run the workflow from `master` |
 | Workflow fails at "Wait for the database" | The server is stopped, or the firewall rule was not created | Start the server; read the firewall step |
 | "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run again with `-BudgetEmail` after upgrading |
 | Local connection refused | Your public IP changed | Run `deploy.ps1` again, or edit the `deployer` rule in the portal (server → Networking) |
