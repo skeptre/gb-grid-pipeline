@@ -83,6 +83,22 @@ def test_a_model_error_reaches_the_status(db_conn, tmp_path):
     assert dbt['not_passing'] == []
 
 
+def test_both_dbt_error_spellings_count_as_errors(db_conn, tmp_path):
+    # dbt writes 'error' for most failures and 'runtime error' for some (for example a
+    # test that cannot compile). Both must reach the counts, for tests and for models.
+    record_dbt_results(db_conn, write_results(tmp_path, [
+        {'unique_id': 'test.gb_grid.t_error', 'status': 'error', 'failures': None},
+        {'unique_id': 'test.gb_grid.t_runtime', 'status': 'runtime error', 'failures': None},
+        {'unique_id': 'model.gb_grid.m_error', 'status': 'error'},
+        {'unique_id': 'model.gb_grid.m_runtime', 'status': 'runtime error'},
+    ]))
+    dbt = build_status(db_conn, now=NOW)['dbt']
+    assert dbt['errored'] == 2
+    assert dbt['not_passing'] == ['t_error', 't_runtime']
+    assert dbt['models_errored'] == 2
+    assert dbt['models_failed'] == ['m_error', 'm_runtime']
+
+
 def test_pass_rate_counts_tests_only(db_conn, tmp_path):
     record_dbt_results(db_conn, write_results(tmp_path, [
         {'unique_id': 'test.gb_grid.a', 'status': 'pass', 'failures': 0},
@@ -428,6 +444,31 @@ def test_verdict(status, state, heading, details):
         assert result['details'] == details
 
 
+def test_a_test_that_errored_is_a_failed_test_in_the_verdict():
+    # `errored` is its own count, so a rule that only reads `failed` would say "normal".
+    result = verdict(with_dbt(errored=2))
+    assert (result['state'], result['heading']) == ('fail', 'Data loaded, but 2 data tests failed.')
+    result = verdict(with_dbt(failed=1, errored=1))
+    assert result['heading'] == 'Data loaded, but 2 data tests failed.'
+
+
+def test_dbt_results_written_at_the_start_of_the_run_are_not_old():
+    # Rule 7 is "older than the run", strictly: the same second is not older.
+    started = make_status()['last_run']['started_at']
+    result = verdict(with_dbt(ran_at=started))
+    assert result['state'] == 'ok'
+    result = verdict(with_dbt(ran_at='2026-12-09T18:59:59Z'))
+    assert result['state'] == 'warn'
+
+
+def test_a_run_that_has_run_for_hours_is_still_reported_as_not_finished():
+    # The verdict has no clock: a `running` row from 5 hours ago says the same as one from
+    # a minute ago (the page's own "no update for N hours" rule covers a stale page).
+    status = with_run(status='running', started_at='2026-12-09T14:00:00Z')
+    result = verdict(status)
+    assert (result['state'], result['heading']) == ('fail', 'The last run has not finished.')
+
+
 # ------------------------------------------------------------------ database size
 
 
@@ -444,6 +485,22 @@ def test_database_size_and_largest_tables(db_conn, tmp_path):
     sizes = [t['size_bytes'] for t in tables]
     assert sizes == sorted(sizes, reverse=True) and all(size > 0 for size in sizes)
     assert not any(t['name'].startswith(('pg_catalog.', 'information_schema.')) for t in tables)
+
+
+def test_write_site_status_json_wins_over_a_file_in_the_page_folder(tmp_path, monkeypatch):
+    # A stray status.json in the page folder (a sample kept for a local preview) must not
+    # replace the real one: the folder is copied first, status.json is written last.
+    page = tmp_path / 'page'
+    page.mkdir()
+    (page / 'index.html').write_text('<html></html>', encoding='utf-8')
+    (page / 'status.json').write_text('{"sample": true}', encoding='utf-8')
+    monkeypatch.setattr('gridpipe.status.PAGE_DIR', page)
+    out = tmp_path / 'site'
+    write_site(out, {'verdict': {'state': 'ok'}})
+    assert json.loads((out / 'status.json').read_text(encoding='utf-8')) == {
+        'verdict': {'state': 'ok'}
+    }
+    assert (out / 'index.html').is_file()
 
 
 def test_database_line_is_readable():

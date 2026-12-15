@@ -683,3 +683,24 @@ def test_with_several_failed_windows_the_first_failure_gives_the_category(
     )
     assert result.categories == {'freq': 'api_error'}
     assert last_run_row(db_conn)[2].startswith('freq [api_error]: 2 of 4 windows failed')
+
+
+class BrokenStore(LocalStore):
+    def put_bytes(self, key, data):
+        raise OSError('disk full')
+
+
+def test_the_category_comes_from_the_first_failed_window_not_the_last(
+    db_conn, tmp_path, no_waiting
+):
+    # Newest window first: its fetch fails (api_error); the next window is fetched fine
+    # but cannot be saved (storage). The run reports the first one.
+    set_watermark(db_conn, 'freq', FREQ_SEED)
+    newest = FREQ_FROMS[3]
+    result = run(
+        Settings(data_dir=tmp_path), now=NOW, sources=['freq'],
+        client=fake_api(fail_if=lambda r: r.url.params['measurementDateTimeFrom'] == newest),
+        store=BrokenStore(tmp_path / 'raw'), conn=db_conn,
+    )
+    assert result.categories == {'freq': 'api_error'}
+    assert last_run_row(db_conn)[2].startswith('freq [api_error]: 2 of 4 windows failed')
