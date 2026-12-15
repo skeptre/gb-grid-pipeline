@@ -44,6 +44,7 @@ def set_github_login(env_file: Path, *, to: str, repo: str) -> int:
             password=password,
             sslmode=values.get('PGSSLMODE') or 'prefer',
             connect_timeout=15,
+            options='-c search_path=pg_catalog,pg_temp',  # H1: no planted look-alikes
         ) as conn:
             signed_in, can_create_roles = conn.execute(
                 'SELECT current_user, (SELECT rolcreaterole OR rolsuper FROM pg_roles '

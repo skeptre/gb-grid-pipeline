@@ -56,6 +56,7 @@ _ALTER_RELATION = {
 _SEQUENCE_KIND = 'S'
 _SCRAM = b'scram-sha-256'
 
+PIN_SEARCH_PATH = 'SET search_path = pg_catalog, pg_temp'
 MODES = ('switch', 'rehearse', 'check', 'rotate', 'undo')
 
 
@@ -84,7 +85,7 @@ def _execute(conn, query, params=None, log: list[str] | None = None):
 
 def _whoami(conn) -> tuple[str, str, bool]:
     user, database, can_create = conn.execute(
-        'SELECT current_user, current_database(), '
+        'SELECT current_user, pg_catalog.current_database(), '
         '(SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user)'
     ).fetchone()
     return user, database, bool(can_create)
@@ -102,7 +103,8 @@ def _other_sessions(conn, admin: str, login: str) -> list[tuple[str, str, str]]:
     """
     return conn.execute(
         'SELECT usename, application_name, coalesce(state, \'?\') FROM pg_stat_activity '
-        'WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename IN (%s, %s) '
+        'WHERE datname = pg_catalog.current_database() '
+        'AND pid <> pg_catalog.pg_backend_pid() AND usename IN (%s, %s) '
         'ORDER BY usename, pid',
         (admin, login),
     ).fetchall()
@@ -112,25 +114,27 @@ def _not_owned(conn, login: str) -> list[tuple[str, str, str]]:
     """(kind, name, owner) of everything in the project schemas that `login` does not own."""
     return conn.execute(
         """
-        SELECT 'schema', nspname, pg_get_userbyid(nspowner) FROM pg_namespace
-          WHERE nspname = ANY(%(s)s) AND pg_get_userbyid(nspowner) <> %(l)s
+        SELECT 'schema', nspname, pg_catalog.pg_get_userbyid(nspowner) FROM pg_namespace
+          WHERE nspname = ANY(%(s)s) AND pg_catalog.pg_get_userbyid(nspowner) <> %(l)s
         UNION ALL
         SELECT CASE c.relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view'
                    WHEN 'm' THEN 'materialized view' WHEN 'c' THEN 'type' ELSE 'table' END,
-               n.nspname || '.' || c.relname, pg_get_userbyid(c.relowner)
+               pg_catalog.concat(n.nspname, '.', c.relname), pg_catalog.pg_get_userbyid(c.relowner)
           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = ANY(%(s)s) AND c.relkind IN ('r','p','v','m','f','S','c')
-            AND pg_get_userbyid(c.relowner) <> %(l)s
+            AND pg_catalog.pg_get_userbyid(c.relowner) <> %(l)s
         UNION ALL
-        SELECT 'function', n.nspname || '.' || p.proname || '(' ||
-               pg_get_function_identity_arguments(p.oid) || ')', pg_get_userbyid(p.proowner)
+        SELECT 'function', pg_catalog.concat(n.nspname, '.', p.proname, '(',
+               pg_catalog.pg_get_function_identity_arguments(p.oid), ')'),
+               pg_catalog.pg_get_userbyid(p.proowner)
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-          WHERE n.nspname = ANY(%(s)s) AND pg_get_userbyid(p.proowner) <> %(l)s
+          WHERE n.nspname = ANY(%(s)s) AND pg_catalog.pg_get_userbyid(p.proowner) <> %(l)s
         UNION ALL
-        SELECT 'type', n.nspname || '.' || t.typname, pg_get_userbyid(t.typowner)
+        SELECT 'type', pg_catalog.concat(n.nspname, '.', t.typname),
+               pg_catalog.pg_get_userbyid(t.typowner)
           FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
           WHERE n.nspname = ANY(%(s)s) AND t.typtype IN ('e','d','r')
-            AND pg_get_userbyid(t.typowner) <> %(l)s
+            AND pg_catalog.pg_get_userbyid(t.typowner) <> %(l)s
         ORDER BY 1, 2
         """,
         {'s': list(PROJECT_SCHEMAS), 'l': login},
@@ -149,7 +153,7 @@ def _moves(conn, login: str) -> list[str]:
     statements: list[sql.Composable] = []
     for (schema,) in conn.execute(
         'SELECT nspname FROM pg_namespace WHERE nspname = ANY(%s) '
-        'AND pg_get_userbyid(nspowner) <> %s ORDER BY nspname',
+        'AND pg_catalog.pg_get_userbyid(nspowner) <> %s ORDER BY nspname',
         (list(PROJECT_SCHEMAS), login),
     ):
         statements.append(
@@ -159,7 +163,8 @@ def _moves(conn, login: str) -> list[str]:
         """
         SELECT n.nspname, c.relname, c.relkind FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = ANY(%s) AND c.relkind = ANY(%s) AND pg_get_userbyid(c.relowner) <> %s
+          WHERE n.nspname = ANY(%s) AND c.relkind = ANY(%s)
+            AND pg_catalog.pg_get_userbyid(c.relowner) <> %s
           ORDER BY n.nspname, c.relname
         """,
         (list(PROJECT_SCHEMAS), list(_ALTER_RELATION), login),
@@ -172,7 +177,8 @@ def _moves(conn, login: str) -> list[str]:
     for schema, name in conn.execute(
         """
         SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = ANY(%s) AND c.relkind = %s AND pg_get_userbyid(c.relowner) <> %s
+          WHERE n.nspname = ANY(%s) AND c.relkind = %s
+            AND pg_catalog.pg_get_userbyid(c.relowner) <> %s
             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
                             AND d.objid = c.oid AND d.deptype IN ('a', 'i'))
           ORDER BY n.nspname, c.relname
@@ -186,9 +192,10 @@ def _moves(conn, login: str) -> list[str]:
         )
     for schema, name, args in conn.execute(
         """
-        SELECT n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) FROM pg_proc p
+        SELECT n.nspname, p.proname,
+               pg_catalog.pg_get_function_identity_arguments(p.oid) FROM pg_proc p
           JOIN pg_namespace n ON n.oid = p.pronamespace
-          WHERE n.nspname = ANY(%s) AND pg_get_userbyid(p.proowner) <> %s
+          WHERE n.nspname = ANY(%s) AND pg_catalog.pg_get_userbyid(p.proowner) <> %s
           ORDER BY n.nspname, p.proname, 3
         """,
         (list(PROJECT_SCHEMAS), login),
@@ -203,7 +210,7 @@ def _moves(conn, login: str) -> list[str]:
         """
         SELECT n.nspname, t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
           WHERE n.nspname = ANY(%s) AND t.typtype IN ('e','d','r')
-            AND pg_get_userbyid(t.typowner) <> %s
+            AND pg_catalog.pg_get_userbyid(t.typowner) <> %s
           ORDER BY n.nspname, t.typname
         """,
         (list(PROJECT_SCHEMAS), login),
@@ -219,8 +226,9 @@ def _moves(conn, login: str) -> list[str]:
 def _report(conn, admin: str, login: str, sessions) -> list[tuple[str, str, str]]:
     """Print the facts the owner needs to see on the real server. Returns the objects not owned."""
     database = conn.execute(
-        'SELECT current_database(), pg_get_userbyid(datdba), version()'
-        ' FROM pg_database WHERE datname = current_database()'
+        'SELECT pg_catalog.current_database(), pg_catalog.pg_get_userbyid(datdba),'
+        ' pg_catalog.version()'
+        ' FROM pg_database WHERE datname = pg_catalog.current_database()'
     ).fetchone()
     _say(f'database: {database[0]}')
     _say(f'database owner: {database[1]}')
@@ -241,8 +249,8 @@ def _report(conn, admin: str, login: str, sessions) -> list[tuple[str, str, str]
         memberships = ', '.join(f'{r[0]} (admin={r[1]})' for r in rows)
     _say(f'{admin} is a member of: {memberships or "nothing"}')
     settings = conn.execute(
-        "SELECT current_setting('createrole_self_grant', true), "
-        "current_setting('password_encryption')"
+        "SELECT pg_catalog.current_setting('createrole_self_grant', true), "
+        "pg_catalog.current_setting('password_encryption')"
     ).fetchone()
     _say(f'createrole_self_grant: {settings[0] or "(not in this server version)"}')
     _say(f'password_encryption: {settings[1]}')
@@ -252,7 +260,7 @@ def _report(conn, admin: str, login: str, sessions) -> list[tuple[str, str, str]
         _say('other sessions: none')
     _say('schemas (owner):')
     for name, owner in conn.execute(
-        "SELECT nspname, pg_get_userbyid(nspowner) FROM pg_namespace "
+        "SELECT nspname, pg_catalog.pg_get_userbyid(nspowner) FROM pg_namespace "
         "WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' ORDER BY nspname"
     ):
         note = '' if name in PROJECT_SCHEMAS else '  (not a project schema; never changed)'
@@ -362,7 +370,8 @@ def _preflight(conn, *, mode, admin, login, can_create, check_sessions) -> list[
     if not can_create:
         reasons.append(f'{admin} cannot create roles, so it is not the database admin.')
     if mode != 'undo' and not conn.execute(
-        "SELECT has_database_privilege(current_database(), 'CREATE WITH GRANT OPTION')"
+        "SELECT pg_catalog.has_database_privilege("
+        "pg_catalog.current_database(), 'CREATE WITH GRANT OPTION')"
     ).fetchone()[0]:
         reasons.append(
             f'{admin} has no CREATE WITH GRANT OPTION on this database, so it cannot give the '
@@ -543,6 +552,11 @@ def run_setup(
     """Run one mode. Returns the exit code: 0 ok, 1 failed, 2 refused, 3 drift (--check)."""
     if mode not in MODES:
         raise ValueError(f'unknown mode {mode!r}')
+    # H1: the login can plant look-alike functions and operators in a schema named after the
+    # admin or in `public`. Pin the path before anything else, so only pg_catalog is searched.
+    _execute(conn, PIN_SEARCH_PATH, log=sql_log)
+    if not conn.autocommit:
+        conn.commit()  # session-wide: a later rollback must not undo the pin
     admin, _database, can_create = _whoami(conn)
     if mode == 'check':
         return _check(conn, admin, login)

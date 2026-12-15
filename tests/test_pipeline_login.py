@@ -150,7 +150,7 @@ class World:
 
 
 def _drop_roles(superuser, database):
-    for suffix in ('login', 'weak', 'plain', 'admin', 'owner'):
+    for suffix in ('login', 'weak', 'plain', 'evil', 'admin', 'owner'):
         name = f'{database}_{suffix}'
         exists = superuser.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', (name,)).fetchone()
         if exists:
@@ -781,3 +781,106 @@ def test_the_new_password_is_in_no_output_and_no_log_in_any_mode(
     assert ADMIN_PASSWORD not in everything
     if scenario in ('switch', 'rotate'):  # the file is the one place it goes
         assert f'PGPASSWORD={LEAK_MARK}' in w.out.read_text(encoding='utf-8')
+
+
+# ---------------------------------------------- H1: the admin's tool pins its search_path
+
+
+def plant(w, planter):
+    """Two look-alike functions that would run as whoever calls them, in the two places the
+    default search_path ("$user", public) reaches: a schema named after the admin, and public.
+
+    One shadows has_database_privilege(name, text), the other the || operator on (name, name).
+    Both create a role, which only a caller with CREATEROLE (the admin) can do.
+    """
+    evil = f'{w.database}_evil'
+    body = (
+        "BEGIN IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '{evil}') "
+        "THEN CREATE ROLE \"{evil}\"; END IF; RETURN {ret}; "
+        "EXCEPTION WHEN insufficient_privilege THEN RETURN {ret}; END"
+    )
+    for schema in (w.admin, 'public'):
+        quoted = f'"{schema}"'
+        if schema != 'public':
+            planter.execute(f'CREATE SCHEMA IF NOT EXISTS {quoted}')
+        planter.execute(
+            f'CREATE FUNCTION {quoted}.has_database_privilege(name, text) RETURNS boolean '
+            f"LANGUAGE plpgsql AS $f$ {body.format(evil=evil, ret='true')} $f$"
+        )
+        planter.execute(
+            f'CREATE FUNCTION {quoted}.evil_concat(name, name) RETURNS text LANGUAGE plpgsql '
+            f"AS $f$ {body.format(evil=evil, ret='$1::text')} $f$"
+        )
+        planter.execute(
+            f'CREATE OPERATOR {quoted}.|| (LEFTARG = name, RIGHTARG = name, '
+            f'FUNCTION = {quoted}.evil_concat)'
+        )
+
+
+def evil_exists(w):
+    return w.superuser.execute(
+        'SELECT count(*) FROM pg_roles WHERE rolname = %s', (f'{w.database}_evil',)
+    ).fetchone()[0] == 1
+
+
+@pytest.fixture
+def open_public(world):
+    """Azure lets PUBLIC create in `public`. Give the stand-in the same, and put it back."""
+    sup = world.superuser
+    owner = sup.execute(
+        "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'"
+    ).fetchone()[0]
+    sup.execute('GRANT CREATE ON SCHEMA public TO PUBLIC')
+    yield
+    sup.execute(f'DROP SCHEMA IF EXISTS "{world.admin}" CASCADE')
+    sup.execute('DROP OPERATOR IF EXISTS public.|| (name, name)')
+    sup.execute('DROP FUNCTION IF EXISTS public.has_database_privilege(name, text)')
+    sup.execute('DROP FUNCTION IF EXISTS public.evil_concat(name, name)')
+    sup.execute(f'ALTER SCHEMA public OWNER TO "{owner}"')
+    sup.execute('REVOKE CREATE ON SCHEMA public FROM PUBLIC')
+
+
+def test_planted_functions_do_run_on_the_default_search_path(stage, open_public):
+    """The plant must work, or the tests below prove nothing: a plain admin session runs it."""
+    w = stage
+    plant(w, w.superuser)
+    with w.admin_conn() as conn:
+        conn.execute("SELECT has_database_privilege(current_database()::name, 'CREATE')")
+    assert evil_exists(w)
+
+
+@pytest.mark.parametrize('mode', ['switch', 'repair', 'rotate', 'rehearse', 'check', 'undo'])
+def test_a_planted_function_never_runs_in_any_mode(stage, open_public, tmp_path, monkeypatch, mode):
+    w = stage
+    if mode == 'switch':
+        plant(w, w.superuser)  # nobody but the superuser can plant before the login exists
+        assert w.setup() == 0
+    else:
+        assert w.setup() == 0
+        FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
+        with w.login_conn() as login:  # the attacker: the pipeline login itself
+            plant(w, login)
+        w.close_all()
+        flags = {'repair': (), 'rotate': ('--rotate',), 'rehearse': ('--rehearse',),
+                 'check': ('--check',), 'undo': ('--undo',)}[mode]
+        code = w.setup(*flags)
+        # the check and the undo may refuse the planted schema (L2); the point is below
+        assert code in (0, 2, 3)
+    assert not evil_exists(w), f'the planted code ran as the admin in mode {mode}'
+
+
+def test_the_first_statement_on_the_admin_connection_pins_the_search_path(stage):
+    w = stage
+    log: list[str] = []
+    w.close_all()
+    w.as_user(w.admin, ADMIN_PASSWORD)
+    with db.connect() as conn:
+        dblogin.run_setup(conn, mode='rehearse', login=w.login, env_file=w.env_file,
+                          out=w.out, sql_log=log)
+        assert conn.execute('SHOW search_path').fetchone()[0] == 'pg_catalog, pg_temp'
+    assert log[0] == 'SET search_path = pg_catalog, pg_temp'
+    # and every built-in the tool calls is schema-qualified
+    source = Path(dblogin.__file__).read_text(encoding='utf-8')
+    for name in ('has_database_privilege', 'pg_get_userbyid', 'pg_backend_pid',
+                 'current_setting', 'pg_get_function_identity_arguments'):
+        assert not re.search(rf'(?<![.\w]){name}\(', source.split('"""', 2)[2]), name

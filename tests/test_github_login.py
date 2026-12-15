@@ -265,3 +265,21 @@ def test_main_exits_2_when_the_shell_has_another_server_or_database(
     assert code == 2
     assert f'your shell already has {key}=somewhere-else' in capsys.readouterr().err
     assert gh.calls() == []
+
+
+def test_the_admin_connection_pins_the_search_path(roles, tmp_path, monkeypatch):
+    """H1: no planted look-alike in a schema named after the admin, or in public, can be found."""
+    import psycopg
+
+    FakeGh(tmp_path, monkeypatch)
+    seen = []
+    real = psycopg.connect
+
+    def spy(*args, **kwargs):
+        conn = real(*args, **kwargs)
+        seen.append(conn.execute('SHOW search_path').fetchone()[0])
+        return conn
+
+    monkeypatch.setattr(psycopg, 'connect', spy)
+    assert set_github_login(roles['login_file'], to='pipeline', repo='o/r') == 0
+    assert [x.replace(' ', '') for x in seen] == ['pg_catalog,pg_temp']
