@@ -243,7 +243,7 @@ change here that cannot simply be reverted, and its cost grows with the data.
 rewrites every bronze row once, with a lock on all five bronze tables, and
 needs about twice the disk until a VACUUM. Locally that is under a second
 now, about 14 seconds after a month of data and about 5 minutes after a year.
-On the small Azure server it can pass the 30-minute job timeout somewhere
+On the small Azure server it can pass the 45-minute job timeout somewhere
 between 3 and 8 months. So above 1,500,000 bronze rows the migration refuses to
 run on its own (see "A large bronze" below).
 
@@ -494,11 +494,13 @@ again. The local times were measured on a Linux machine with PostgreSQL 16, on s
 | 240,000 (1,400): about one month of one always-bad fuel type | 1.9 s | 6-20 s |
 | 2,900,000 (17,500): about one year of the same | 71 s | 4-12 min |
 
-The table is about 35% larger afterwards, until a `VACUUM` (the merged rows
-stay as dead space; `VACUUM FULL ops.quarantine` gives it back and locks the
-table while it runs, so do that with the workflow disabled).
+The table is about 35% larger afterwards, until a `VACUUM FULL` (the merged
+rows stay as dead space; `VACUUM FULL ops.quarantine` gives it back and locks
+the table while it runs, so do that with the workflow disabled). While V005
+runs, the peak disk use is about 2.4 times the table's size, plus the
+write-ahead log.
 
-Both fit the 30-minute job limit. A normal table (a few bad records, each
+Both fit the 45-minute job limit. A normal table (a few bad records, each
 repeated about 190 times in 8 days) is far smaller and takes about 2 seconds.
 
 **Above 1,000,000 rows,** run it by hand with the workflow disabled, so a job
@@ -512,7 +514,7 @@ but the hourly job would fail each hour):
 3. `uv run gridpipe --env-file .env.azure migrate`. It prints `applied: [5]`.
 4. Enable the workflow again.
 
-Expect the table to need up to twice its size in disk while it rewrites.
+Expect the peak disk use to be about 2.4 times the table's size, plus the write-ahead log.
 
 **Order of work.** In production the migration is the "Apply database
 migrations" step of the hourly job, which runs before loading, and the workflow
@@ -547,18 +549,34 @@ a bad record, so every batch with a repeated bad record would fail. In this orde
 Not restored: the duplicate rows V005 merged, and their counts. The old code
 works on the merged table. To undo V004 as well, undo V005 first.
 
+Also run this once, after the code revert is merged: the old code does not
+write dbt model rows and its pass-rate query counts every stored row, so the
+model rows V005's release stored would skew the pass rate.
+
+```sql
+DELETE FROM ops.dbt_test_results WHERE resource_type NOT IN ('test', 'unit_test');
+```
+
 ## Database size
 
 The status page and the "Build the status page" step of every run show the
 database size and the five largest tables, for example
 `database 1.2 GB; largest: bronze.elexon_freq 812.4 MB, ...`.
 
-The server's disk is 32 GB and does not grow by itself. A full disk makes the
-database read-only and every run fails. Nothing here prunes data
-automatically. So watch the number:
+The server's disk is 32 GiB and does not grow by itself. Microsoft's rule
+([storage concepts](https://learn.microsoft.com/azure/postgresql/compute-storage/concepts-storage)):
+"The server automatically switches to read-only mode when the storage usage
+reaches 95 percent, or when the available capacity is less than 5 GiB."
+Read-only means every run fails. On a 32 GiB disk that happens at about 27 GiB
+used. Storage holds the database files, temporary files, transaction logs and
+server logs, and it can only be scaled up, never down.
 
-- Plan a clean-up before about 25 GB (for example archive and delete old
-  `bronze.elexon_freq` rows, the largest table). Clean-up needs the owner's
+The number on the page is this database only, so it is lower than what Azure
+counts. To watch the real figure, use the Azure metric "Storage percent" (or
+"storage used") of the server in the portal. Nothing here prunes data
+automatically.
+
+- Plan a clean-up at about 20 GB used (for example archive and delete old
+  `bronze.elexon_freq` rows, the largest table). A clean-up needs the owner's
   decision.
-- Raising the disk size in the Azure portal is possible but cannot be
-  undone (disks do not shrink).
+- Raising the disk size in the Azure portal is possible but cannot be undone.

@@ -113,6 +113,7 @@ def test_page_has_no_inline_script_or_style(site):
     assert page.bad_attributes == []
     script = (site / 'status.js').read_text()
     assert "setAttribute('style'" not in script and 'setAttribute("style"' not in script
+    assert 'cssText' not in script  # set each property instead
     assert 'innerHTML' not in script and 'eval(' not in script
 
 

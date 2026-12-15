@@ -221,7 +221,7 @@ def ingest_windows(
     now = now or datetime.now(UTC)
     ordered = closest_to_now_first(windows, now)
     for position, window in enumerate(ordered):
-        stage = 'api_error'
+        stage = None  # a bug in our own code stays 'other'; only typed errors name a cause
         try:
             path, params = source.request(window)
             response = fetch(client, _base_url(settings, source) + path, params)
@@ -232,7 +232,7 @@ def ingest_windows(
             store.put_bytes(key, gzip.compress(response.body))
             stage = 'bad_response'
             parsed = source.parse(response.json())
-            stage = 'database'
+            stage = None
             batch = load_batch(
                 conn,
                 source,

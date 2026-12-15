@@ -23,7 +23,13 @@ function el(tag, attrs = {}, text) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
     if (key === 'class') node.className = value;
-    else if (key === 'style') node.style.cssText = value;
+    else if (key === 'style') {
+      // One property at a time, so a strict style-src cannot block it.
+      for (const declaration of value.split(';')) {
+        const at = declaration.indexOf(':');
+        if (at > 0) node.style.setProperty(declaration.slice(0, at).trim(), declaration.slice(at + 1).trim());
+      }
+    }
     else node.setAttribute(key, value);
   }
   if (text != null) node.textContent = text;

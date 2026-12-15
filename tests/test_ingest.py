@@ -704,3 +704,23 @@ def test_the_category_comes_from_the_first_failed_window_not_the_last(
     )
     assert result.categories == {'freq': 'api_error'}
     assert last_run_row(db_conn)[2].startswith('freq [api_error]: 2 of 4 windows failed')
+
+
+def test_a_bug_in_our_own_code_is_not_blamed_on_the_data_service(db_conn, tmp_path, monkeypatch):
+    def bad_key(*args, **kwargs):
+        raise ValueError('our bug')
+
+    monkeypatch.setattr('gridpipe.ingest.raw_key', bad_key)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'other'}
+
+
+def test_a_type_error_in_the_loader_is_other_not_database(db_conn, tmp_path, monkeypatch):
+    def bad_load(*args, **kwargs):
+        raise TypeError('our bug')
+
+    monkeypatch.setattr('gridpipe.ingest.load_batch', bad_load)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'other'}

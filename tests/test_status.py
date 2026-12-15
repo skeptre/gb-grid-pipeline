@@ -249,6 +249,9 @@ def test_freshness_limits_match_dbt_sources_yml():
         return found['warn_after']['count'], found['error_after']['count']
 
     default = limits(bronze['config'])
+    assert bronze['config']['loaded_at_field'] == 'ingested_at'  # what the page's "new rows" uses
+    for table in bronze['tables']:
+        assert table.get('config', {}).get('loaded_at_field', 'ingested_at') == 'ingested_at'
     from_dbt = {
         table['name']: (
             limits(table['config']) if 'freshness' in table.get('config', {}) else default

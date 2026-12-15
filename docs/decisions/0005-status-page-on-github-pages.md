@@ -4,8 +4,8 @@
 
 ## Decision
 
-Each run writes `status.json` from the ops tables and publishes it with one
-static `index.html` to GitHub Pages. There is no web server and no API.
+Each run writes `status.json` from the ops tables and publishes it with
+a few static files (page, script, styles, fonts) to GitHub Pages. There is no web server and no API.
 
 ## Why
 
