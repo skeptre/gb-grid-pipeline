@@ -48,20 +48,14 @@ The first deploy creates the Worker without a token. Any tick before you add the
 
 ```bash
 cd scheduler
-npx wrangler dev --test-scheduled
-curl "http://localhost:8787/__scheduled"
-```
-
-Status: **unverified**. Cloudflare's current docs
-(<https://developers.cloudflare.com/workers/configuration/cron-triggers/>)
-describe this instead, and I could not run it here:
-
-```bash
 npx wrangler dev
 curl "http://localhost:8787/cdn-cgi/local/scheduled"
 ```
 
-Use the second form first. Wrangler needs the token locally: put `GITHUB_TOKEN=...` in `scheduler/.dev.vars` (this file is for your machine only; do not commit it).
+Source: <https://developers.cloudflare.com/workers/configuration/cron-triggers/>.
+Status: **unverified**. I read that page through a summarising fetch tool and did not run the command. The older `--test-scheduled` flag and `/__scheduled` path are not on that page, so I left them out.
+
+Wrangler needs the token locally: put `GITHUB_TOKEN=...` in `scheduler/.dev.vars` (this file is for your machine only; do not commit it).
 Warning: a local test calls the real GitHub API. If no run exists this hour, it **starts a real workflow run**.
 
 ### 4. Watch the first real hour
