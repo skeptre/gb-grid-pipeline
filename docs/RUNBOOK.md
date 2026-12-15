@@ -39,7 +39,8 @@ WHERE run_id = (SELECT max(run_id) FROM ops.pipeline_runs) ORDER BY batch_id;
 loaded, and dbt still ran for them. The failed source's watermark did not
 move, so the next run asks for the same data again.
 
-A source loads its time windows newest first. A window that fails does not
+A source loads its time windows closest to now first (for Elexon sources that
+is newest first; for carbon the window containing now comes first). A window that fails does not
 stop the others, so the newest data still loads even when an older window
 fails. The watermark moves only when every window worked, so the next run asks
 for the whole range again. After 2 failed windows in a row the source stops,

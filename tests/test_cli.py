@@ -15,8 +15,8 @@ import sys, time
 from gridpipe.cli import install_signal_handlers
 
 install_signal_handlers()
-print('ready', flush=True)
 try:
+    print('ready', flush=True)  # inside the try: a SIGTERM right after it is caught too
     time.sleep(30)
 except KeyboardInterrupt:
     sys.exit(3)
