@@ -36,22 +36,36 @@ That is wrong in two cases:
   version. Identical copies keep one row.
 - `gridpipe replay` takes files or folders and reads the fetch time from
   each path. A file without a time in its path needs `--fetched-at`, and
-  then only one file is allowed. Anything else is refused before a run is
-  recorded.
+  then only one file is allowed. Files are loaded in fetch-time order.
+  Symbolic links, missing files, another source's folder and fetch times
+  more than 5 minutes ahead are refused. Anything refused is refused before a
+  run is recorded.
 
 ## Consequences
 
+- **V004 has a size guard.** Above 1,500,000 bronze rows it refuses to run
+  inside the pipeline job and asks for a manual run (RUNBOOK). It rewrites every
+  row under a lock, which grows with the data.
 - **Undoing it needs a script.** The old code does not write `fetched_at`,
   which cannot be empty, so a code revert alone breaks loading.
   `scripts/undo_v004.sql` is tested and described in the RUNBOOK.
 - **A value that comes back adds a row.** Bronze grows a little faster,
   carbon forecasts most of all.
-- **A known limit.** Suppose A is stored, the fetch that saw B fails (its
-  raw file is kept), and the next fetch sees A again. That fetch stores
-  nothing, because A has not changed. Replaying the B file later makes B the
-  newest version. The next real fetch of a changed value puts it right. Rule:
-  **after any replay, run a backfill of the UK days the replayed data
-  covers.** A test documents this.
+- **Known limits.**
+  1. Suppose A is stored, the fetch that saw B fails or is quarantined (its
+     raw file is kept), and the next fetch sees A again. That fetch stores
+     nothing, because A has not changed. Replaying the B file later makes B
+     the newest version. Any next fetch of that key puts it right; a key that
+     is no longer inside the look-back needs the backfill. Rule: **after any
+     replay, run a backfill of the UK days the replayed data covers.** A test
+     documents this.
+  2. A, B, A inside the same second: the third value has the same
+     `(key, fetched_at, hash)` as the first, so it is not stored, and B stays
+     the newest. A test documents this.
+  3. Single files loaded out of time order in separate calls can leave an
+     older value newest (a later file that looks unchanged stores nothing).
+     One call, or one folder, sorts its files by fetch time. A test documents
+     this.
 - **Replay is stricter.** A plain file needs `--fetched-at`. `scripts/dbt_ci.sh`
   replays its samples one file at a time for that reason.
 - **Changing the hashed columns needs no hash migration.** The hash is no

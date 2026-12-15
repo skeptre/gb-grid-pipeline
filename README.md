@@ -40,7 +40,7 @@ stores the time the API answered (`fetched_at`) and a hash of its values.
 `(key, fetched_at, hash)` is unique.
 - A row is stored only when its values differ from the version that was current at that fetch time. The same figure fetched again adds nothing, so re-runs change nothing.
 - A revised figure adds exactly one new row. A figure that changes back (A, then B, then A again) adds a row too.
-- Silver keeps, for each key, the version fetched last. A response loaded late (a replay of an old file) is placed at its own fetch time, so it cannot replace a newer value.
+- Silver keeps, for each key, the version fetched last. A response loaded late (a replay of an old file) is placed at its own fetch time, so it cannot replace a newer value (except one case, see the Replay part of RUNBOOK → Quarantine).
 
 Every hour the pipeline looks back 24 hours (7 days in the 02:00 UTC run)
 so it catches late revisions. That is cheap, because unchanged rows are
@@ -99,7 +99,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 104 pytest tests; dbt: 40 data tests + 4 unit tests |
+| Tests | 160 pytest tests; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
