@@ -47,6 +47,13 @@ def test_a_7_to_14_day_outage_is_not_a_gap():
     assert gap is False
 
 
+def test_the_gap_boundary_is_exactly_14_days():
+    windows, gap = plan_windows(SOURCES['freq'], NOW - timedelta(days=14), NOW)
+    assert gap is False
+    windows, gap = plan_windows(SOURCES['freq'], NOW - timedelta(days=14, minutes=1), NOW)
+    assert gap is True
+
+
 def test_carbon_asks_96_hours_ahead():
     windows, _ = plan_windows(SOURCES['carbon_regional'], NOW - timedelta(hours=1), NOW)
     assert windows[-1].end == NOW + timedelta(hours=96)

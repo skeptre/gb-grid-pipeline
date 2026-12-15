@@ -3,7 +3,7 @@
 For each source, one run does this:
 
     watermark (how far we got) - look-back  ->  now (+ forecast horizon)
-          cut into chunks -> for each chunk, newest first:
+          cut into chunks -> for each chunk, closest to now first:
               fetch -> save raw bytes -> parse -> load bronze
           all chunks loaded -> move the watermark to the newest data loaded
           (forecasts: to now)
@@ -51,8 +51,10 @@ logger = logging.getLogger(__name__)
 FIRST_RUN_LOOKBACK = timedelta(days=9)
 MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
 GAP_MESSAGE = (
-    'no new data for 14 days: the feed may be down; if data is missing, run gridpipe backfill'
+    'no new data for 14 days: the feed may be down or the pipeline did not run; '
+    'if data is missing, run gridpipe backfill'
 )
+FUTURE_TOLERANCE = timedelta(minutes=5)  # a record later than now + this is ignored for progress
 MAX_FAILURES_IN_A_ROW = 2  # then the source stops and the windows not tried are skipped
 
 
@@ -171,6 +173,24 @@ def _base_url(settings: Settings, source: Source) -> str:
     return settings.elexon_base_url if source.api == 'elexon' else settings.carbon_base_url
 
 
+def closest_to_now_first(windows: Sequence[Window], now: datetime) -> list[Window]:
+    """The window that contains `now` first, then the others by distance from now.
+
+    For a source that only looks back this is newest first. For a forecast
+    (carbon asks for 4 days ahead) the far future comes last, so a failing
+    far-future window cannot stop the source before today's window is asked for.
+    """
+
+    def key(window: Window):
+        if window.start <= now <= window.end:
+            distance = timedelta(0)
+        else:
+            distance = min(abs(window.start - now), abs(window.end - now))
+        return (distance, -window.start.timestamp())
+
+    return sorted(windows, key=key)
+
+
 def ingest_windows(
     conn: psycopg.Connection,
     client: httpx.Client,
@@ -179,8 +199,9 @@ def ingest_windows(
     source: Source,
     run_id: int,
     windows: Sequence[Window],
+    now: datetime | None = None,
 ) -> SourceResult:
-    """Load the windows newest first. Never raises an Exception.
+    """Load the windows closest to now first. Never raises an Exception.
 
     A failed window is recorded in `result.error` and the next one is tried.
     After MAX_FAILURES_IN_A_ROW failures in a row the rest are skipped.
@@ -189,7 +210,8 @@ def ingest_windows(
     failures: list[str] = []
     in_a_row = 0
     skipped = 0
-    ordered = list(reversed(windows))
+    now = now or datetime.now(UTC)
+    ordered = closest_to_now_first(windows, now)
     for position, window in enumerate(ordered):
         try:
             path, params = source.request(window)
@@ -224,6 +246,7 @@ def ingest_windows(
                 row[source.progress_column]
                 for row in parsed.rows
                 if row[source.progress_column] is not None
+                and row[source.progress_column] <= now + FUTURE_TOLERANCE
             ]
             if times:
                 result.newest = max(result.newest or max(times), max(times))
@@ -306,7 +329,7 @@ def run(
                 logger.warning('%s: last loaded %s. %s', name, high_water, GAP_MESSAGE)
             try:
                 source_result = ingest_windows(
-                    conn, client, store, settings, source, result.run_id, windows
+                    conn, client, store, settings, source, result.run_id, windows, now
                 )
             except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
                 logger.exception('%s failed', name)

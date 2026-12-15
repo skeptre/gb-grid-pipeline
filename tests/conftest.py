@@ -55,3 +55,18 @@ def db_conn(clean_db):
 
     apply_migrations(clean_db)
     return clean_db
+
+
+@pytest.fixture
+def keep_process_state():
+    """gridpipe.cli.main() sets the SIGTERM handler and log levels for the whole
+    process. Put them back after the test."""
+    import logging
+    import signal
+
+    root, azure = logging.getLogger(), logging.getLogger('azure')
+    saved = (signal.getsignal(signal.SIGTERM), root.level, azure.level)
+    yield
+    signal.signal(signal.SIGTERM, saved[0])
+    root.setLevel(saved[1])
+    azure.setLevel(saved[2])

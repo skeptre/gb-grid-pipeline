@@ -12,7 +12,7 @@ from gridpipe.http import make_client
 from gridpipe.ingest import GAP_MESSAGE, backfill, get_watermark, replay, run, set_watermark
 from gridpipe.storage import LocalStore, fetched_at_from_key
 from gridpipe.timeutil import to_utc_z
-from tests.conftest import FIXTURES
+from tests.conftest import FIXTURES, fixture_json
 
 NOW = datetime(2026, 12, 10, 1, 17, tzinfo=UTC)
 T1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
@@ -218,7 +218,9 @@ def test_fetched_at_is_refused_when_the_path_shows_the_time(db_conn, tmp_path):
     assert runs_in_database(db_conn) == 0
 
 
-def test_the_replay_command_refuses_a_plain_file_and_writes_no_run(db_conn, capsys):
+def test_the_replay_command_refuses_a_plain_file_and_writes_no_run(
+    db_conn, capsys, keep_process_state
+):
     from gridpipe.cli import main
 
     code = main(['replay', '--source', 'fuelhh', str(FIXTURES / 'fuelhh_2026-12-09.json')])
@@ -306,7 +308,7 @@ def test_a_failing_older_window_does_not_block_new_data(db_conn, tmp_path, no_wa
     assert 'HTTP 500' in result.errors['fuelhh']
     assert db_conn.execute('SELECT count(*) FROM bronze.elexon_fuelhh').fetchone()[0] == 960
     assert get_watermark(db_conn, 'fuelhh') == seeded
-    assert get_watermark(db_conn, 'freq') == NOW  # the other sources went on
+    assert get_watermark(db_conn, 'carbon_regional') == NOW  # the other sources went on
 
     again = run(settings, now=NOW, client=fake_api(), store=store, conn=db_conn)
     assert again.status == 'success'
@@ -401,11 +403,7 @@ def test_a_stalled_feed_is_fetched_again_from_where_its_data_stopped(db_conn, tm
 
 def test_an_empty_reply_does_not_move_the_watermark(db_conn, tmp_path):
     seeded = NOW - timedelta(hours=1)
-    result = seeded_run(db_conn, tmp_path, 'windfor', seeded)
-    assert result.status == 'success'  # sanity: the real fixture moves it
-    assert get_watermark(db_conn, 'windfor') > seeded
-
-    db_conn.execute('UPDATE ops.watermarks SET high_water = %s', (seeded,))
+    set_watermark(db_conn, 'windfor', seeded)
 
     def empty(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={'data': []})
@@ -444,16 +442,21 @@ def test_no_new_data_for_14_days_fails_the_run(db_conn, tmp_path):
 
 
 def test_the_gap_clears_once_data_arrives(db_conn, tmp_path):
-    set_watermark(db_conn, 'freq', NOW - timedelta(days=20))
+    later = datetime(2026, 12, 12, 2, 17, tzinfo=UTC)  # after the FREQ fixture's last reading
+    set_watermark(db_conn, 'freq', later - timedelta(days=20))
     settings = Settings(data_dir=tmp_path)
     store = LocalStore(tmp_path / 'raw')
-    first = run(settings, now=NOW, sources=['freq'], client=fake_api(), store=store, conn=db_conn)
+
+    def go():
+        return run(settings, now=later, sources=['freq'], client=fake_api(), store=store,
+                   conn=db_conn)
+
+    first = go()
     assert first.errors == {'freq': GAP_MESSAGE}
     assert db_conn.execute('SELECT count(*) FROM bronze.elexon_freq').fetchone()[0] == 241
-    assert get_watermark(db_conn, 'freq') == NOW  # the fixture is newer than the run: capped
+    assert get_watermark(db_conn, 'freq') == datetime(2026, 12, 12, 1, 0, tzinfo=UTC)
 
-    second = run(settings, now=NOW, sources=['freq'], client=fake_api(), store=store, conn=db_conn)
-    assert second.status == 'success'
+    assert go().status == 'success'
 
 
 def test_a_real_error_wins_over_the_gap_message(db_conn, tmp_path, no_waiting):
@@ -510,3 +513,103 @@ def test_an_error_after_loading_does_not_leave_the_run_running(db_conn, tmp_path
     status, finished_at, message = last_run_row(db_conn)
     assert status == 'failed' and finished_at is not None
     assert 'watermark write failed' in message
+
+
+# ----------------------------------------- windows closest to now; future records
+
+
+def test_far_future_forecast_windows_cannot_stop_todays_window(db_conn, tmp_path, no_waiting):
+    log = []
+
+    def far_future(request):
+        return request.url.path.split('/')[-2] >= '2026-12-12'  # the 2 furthest windows
+
+    result = seeded_run(
+        db_conn, tmp_path, 'carbon_regional', NOW - timedelta(hours=2), log=log, fail_if=far_future
+    )
+    starts = sorted({r.url.path.split('/')[-2] for r in log})
+    assert starts[0] == '2026-12-09T21:17Z'  # today's window was asked for
+    assert len(starts) == 5
+    assert db_conn.execute('SELECT count(*) FROM bronze.carbon_regional').fetchone()[0] > 0
+    assert 'HTTP 500' in result.errors['carbon_regional']
+
+
+def test_the_window_containing_now_is_asked_for_first():
+    from gridpipe.ingest import closest_to_now_first, plan_windows
+    from gridpipe.sources import SOURCES
+
+    windows, _ = plan_windows(SOURCES['carbon_regional'], NOW - timedelta(hours=2), NOW)
+    ordered = closest_to_now_first(windows, NOW)
+    assert ordered[0].start <= NOW <= ordered[0].end
+    assert [w.start for w in ordered[1:]] == sorted(w.start for w in ordered[1:])
+
+
+def test_a_record_dated_in_the_future_does_not_move_the_watermark(db_conn, tmp_path):
+    day = datetime(2026, 12, 12, tzinfo=UTC)
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = datetime.fromisoformat(request.url.params['measurementDateTimeFrom'])
+        asked.append(request.url.params['measurementDateTimeFrom'])
+        data, moment = [], start
+        while moment <= day.replace(hour=9):
+            data.append({'dataset': 'FREQ', 'measurementTime': to_utc_z(moment),
+                         'frequency': 50.0})
+            moment += timedelta(minutes=15)
+        data.append({'dataset': 'FREQ', 'measurementTime': to_utc_z(day + timedelta(days=2)),
+                     'frequency': 50.0})  # a bad record, two days ahead
+        return httpx.Response(200, json={'data': data})
+
+    settings = Settings(data_dir=tmp_path)
+    store = LocalStore(tmp_path / 'raw')
+    set_watermark(db_conn, 'freq', day.replace(hour=8, minute=30))
+    for hour in (12, 13):
+        result = run(settings, now=day.replace(hour=hour, minute=17), sources=['freq'],
+                     client=clock_api(handler), store=store, conn=db_conn)
+        assert result.status == 'success'
+        assert get_watermark(db_conn, 'freq') == day.replace(hour=9)
+    assert asked[-1] == '2026-12-12T08:00:00Z'  # the next run asks from before the data's end
+
+
+def newest_in(fixture, column):
+    from gridpipe.timeutil import parse_utc
+
+    return max(parse_utc(r[column]) for r in fixture_json(fixture)['data'])
+
+
+def test_each_source_watermark_is_its_newest_data_time(db_conn, tmp_path):
+    later = datetime(2026, 12, 13, tzinfo=UTC)  # after every recorded response
+    result = run(Settings(data_dir=tmp_path), now=later, sources=['fuelhh', 'demand', 'windfor'],
+                 client=fake_api(), store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.status == 'success'
+    assert get_watermark(db_conn, 'fuelhh') == newest_in('fuelhh_2026-12-09.json', 'startTime')
+    assert get_watermark(db_conn, 'demand') == newest_in('demand_2026-12-09.json', 'startTime')
+    assert get_watermark(db_conn, 'windfor') == newest_in(
+        'windfor_2026-12-12T00_12.json', 'publishTime'
+    )
+    assert newest_in('windfor_2026-12-12T00_12.json', 'publishTime') != newest_in(
+        'windfor_2026-12-12T00_12.json', 'startTime'
+    )  # the test can tell the two columns apart
+
+
+def test_the_watermark_is_the_newest_time_across_all_windows(db_conn, tmp_path):
+    ends = NOW - timedelta(minutes=30)
+    times = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = datetime.fromisoformat(request.url.params['measurementDateTimeFrom'])
+        end = datetime.fromisoformat(request.url.params['measurementDateTimeTo'])
+        data, moment = [], start
+        while moment <= min(end, ends):
+            times.append(moment)
+            data.append({'dataset': 'FREQ', 'measurementTime': to_utc_z(moment),
+                         'frequency': 50.0})
+            moment += timedelta(minutes=5)
+        return httpx.Response(200, json={'data': data})
+
+    set_watermark(db_conn, 'freq', FREQ_SEED)  # 4 one-day windows
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'],
+                 client=clock_api(handler), store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.status == 'success' and result.sources[0].windows == 4
+    assert get_watermark(db_conn, 'freq') == max(times)
+    assert max(times) > NOW - timedelta(hours=1)  # it comes from the newest window

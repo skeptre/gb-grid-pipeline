@@ -23,6 +23,7 @@ except KeyboardInterrupt:
 """
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='needs POSIX signals')
 def test_sigterm_becomes_keyboard_interrupt():
     child = subprocess.Popen(
         [sys.executable, '-c', CHILD], stdout=subprocess.PIPE, text=True
@@ -36,10 +37,14 @@ def test_sigterm_becomes_keyboard_interrupt():
         child.stdout.close()
 
 
-def test_azure_request_logs_are_quiet():
-    http_log = logging.getLogger('azure.core.pipeline.policies.http_logging_policy')
+def test_azure_request_logs_are_quiet(keep_process_state):
+    # The root logger is at INFO (as basicConfig leaves it), the azure logger inherits it.
+    logging.getLogger().setLevel(logging.INFO)
     for verbose in (False, True):
+        logging.getLogger('azure').setLevel(logging.NOTSET)
         cli.configure_logging(verbose)
+        assert logging.getLogger('azure').getEffectiveLevel() >= logging.WARNING
+        http_log = logging.getLogger('azure.core.pipeline.policies.http_logging_policy')
         assert not http_log.isEnabledFor(logging.INFO)
 
 
@@ -55,23 +60,28 @@ def test_backfill_arguments_are_parsed():
     assert args.sources == ('fuelhh', 'freq')
 
 
-def test_main_runs_the_backfill(monkeypatch, capsys):
+def test_main_runs_the_backfill(monkeypatch, capsys, keep_process_state):
     seen = {}
 
     def fake_backfill(settings, start, end, *, sources, conn):
         seen.update(start=start, end=end, sources=sources)
         return RunResult(run_id=7, status='success')
 
-    old_handler = signal.getsignal(signal.SIGTERM)  # main() installs its own
+    old_handler = signal.getsignal(signal.SIGTERM)
+    logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger('azure').setLevel(logging.NOTSET)
     monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(object()))
     monkeypatch.setattr('gridpipe.ingest.backfill', fake_backfill)
-    try:
-        code = cli.main(
-            ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'fuelhh,freq']
-        )
-    finally:
-        signal.signal(signal.SIGTERM, old_handler)
+    code = cli.main(
+        ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'fuelhh,freq']
+    )
     assert code == 0
+    # main() sets up the signal handler and the quiet Azure logging.
+    handler = signal.getsignal(signal.SIGTERM)
+    assert handler is not old_handler
+    with pytest.raises(KeyboardInterrupt):
+        handler(signal.SIGTERM, None)
+    assert logging.getLogger('azure').getEffectiveLevel() >= logging.WARNING
     assert seen == {
         'start': date(2026, 12, 1), 'end': date(2026, 12, 7), 'sources': ('fuelhh', 'freq')
     }
