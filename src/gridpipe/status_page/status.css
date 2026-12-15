@@ -130,7 +130,9 @@ th, td { padding: 0.55rem 0.75rem 0.55rem 0; border-bottom: 1px solid var(--rule
          vertical-align: top; }
 td.num, th.num { text-align: right; }
 td .sub { display: block; color: var(--ink-soft); font-size: 0.8125rem; }
-td.late { color: var(--warn); }
+/* Amber is 3.09:1 on paper, too faint for small text: the text stays ink, the amber is a rule
+   under the cell, and status.js adds the words "(late)". */
+td.late { border-bottom: 2px solid var(--warn); }
 td.stale { color: var(--fault); }
 
 .facts { margin: 0.75rem 0 0; padding: 0; list-style: none; }

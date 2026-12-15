@@ -166,3 +166,73 @@ def test_attribution_credits_neso_with_a_link_and_changes():
                    'Supported by National Energy SO Open Data',
                    'https://www.neso.energy/data-portal/NESO-open-licence'):
         assert needed in section
+
+
+# --- Contrast of text -------------------------------------------------------------------
+# Every colour the style sheets use for text, against the page background (--paper), must
+# reach 4.5:1 (WCAG AA for small text). A static check on the CSS: it reads the colour
+# tokens and the rules that set text colour (`color:`, and `fill:` on svg text classes).
+# Rules that also set a background are skipped: they are the inverse (paper on ink) and are
+# checked against that background instead. The one allowance is the large warning headline,
+# which only needs 3:1 (WCAG large text: 24px or more, here 2rem to 3.25rem and bold).
+SVG_TEXT = ('.tick', '.rowlabel', '.value', '.group-label')
+LARGE_TEXT = ('.verdict[data-state="warn"] h2',)
+
+
+def _luminance(hex_colour):
+    channels = [int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a, b):
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _text_colours():
+    css_dir = PAGE_DIR
+    sheets = [(css_dir / 'status.css').read_text(encoding='utf-8')]
+    if (css_dir / 'dashboard.css').exists():
+        sheets.append((css_dir / 'dashboard.css').read_text(encoding='utf-8'))
+    tokens = {}
+    for sheet in sheets:
+        for root in re.findall(r':root\s*\{([^}]*)\}', sheet):
+            tokens.update(re.findall(r'(--[\w-]+):\s*(#[0-9a-fA-F]{6})\b', root))
+    used = []  # (selector, token)
+    for sheet in sheets:
+        sheet = re.sub(r'/\*.*?\*/', '', sheet, flags=re.S)
+        for selector, body in re.findall(r'([^{}@]+)\{([^{}]*)\}', sheet):
+            selector = ' '.join(selector.split())
+            if 'background' in body:
+                continue
+            is_svg_text = any(name in selector for name in SVG_TEXT)
+            for prop, token in re.findall(r'(?<![-\w])(color|fill):\s*var\((--[\w-]+)\)', body):
+                if prop == 'fill' and not is_svg_text:
+                    continue  # a mark, not text
+                used.append((selector, token))
+    return tokens, used
+
+
+def test_every_text_colour_reaches_4_5_to_1_on_paper():
+    tokens, used = _text_colours()
+    assert used, 'no text colours found: the check is not reading the style sheets'
+    too_faint = [
+        (selector, token, round(_contrast(tokens[token], tokens['--paper']), 2))
+        for selector, token in used
+        if selector not in LARGE_TEXT and _contrast(tokens[token], tokens['--paper']) < 4.5
+    ]
+    assert too_faint == []
+    # The allowance is for large text only: it must stay large and bold.
+    css = (PAGE_DIR / 'status.css').read_text(encoding='utf-8')
+    assert 'font-size: clamp(2rem' in css and 'font-weight: 700' in css
+    for selector in LARGE_TEXT:
+        token = dict(used)[selector]
+        assert _contrast(tokens[token], tokens['--paper']) >= 3.0
+
+
+def test_late_is_not_shown_by_amber_text_alone():
+    css = (PAGE_DIR / 'status.css').read_text(encoding='utf-8')
+    rule = re.search(r'td\.late\s*\{([^}]*)\}', css).group(1)
+    assert '--warn' not in re.findall(r'(?<![-\w])color:\s*var\((--[\w-]+)\)', rule)
+    assert 'var(--warn)' in rule  # the amber is still there, as a marker
