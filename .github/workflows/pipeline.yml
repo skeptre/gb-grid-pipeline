@@ -75,13 +75,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
         # Exact tag: setup-uv publishes no floating major tag such as v10.
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.11'
           enable-cache: true
@@ -90,7 +90,7 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Sign in to Azure (OIDC, no stored secret)
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -190,7 +190,7 @@ jobs:
       - name: Upload the status page
         id: page
         if: ${{ !cancelled() && steps.status.outcome == 'success' && vars.STATUS_PAGE_ENABLED == 'true' }}
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
@@ -213,7 +213,7 @@ jobs:
       - name: Sign in to Azure again for the clean-up
         if: ${{ always() && steps.open.outcome != 'skipped' }}
         timeout-minutes: 3
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -242,7 +242,7 @@ jobs:
     steps:
       - name: Publish to GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   alert:
     needs: run

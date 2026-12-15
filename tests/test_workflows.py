@@ -5,6 +5,8 @@ step, or a missing one, would only show up in production. These tests read the
 YAML and check the rules that keep that from happening.
 """
 
+import re
+
 import pytest
 import yaml
 
@@ -32,6 +34,17 @@ def step(steps, name):
     found = [s for s in steps if s.get('name') == name]
     assert len(found) == 1, name
     return found[0]
+
+
+def test_every_action_is_pinned_to_a_full_commit_sha():
+    pattern = re.compile(r'@[0-9a-f]{40}\s+#\s*v\d')
+    seen = 0
+    for path in sorted(WORKFLOWS.glob('*.yml')):
+        for line in path.read_text(encoding='utf-8').splitlines():
+            if re.match(r'\s*(-\s+)?uses:', line):
+                seen += 1
+                assert pattern.search(line), f'{path.name}: {line.strip()}'
+    assert seen == 10  # pipeline 6, ci 3, record-samples 1
 
 
 def test_no_secret_in_the_run_job_env(pipeline):
