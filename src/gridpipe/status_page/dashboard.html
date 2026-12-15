@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GB grid data</title>
+<meta name="description" content="Great Britain's electricity: what it was made from, wind and carbon intensity, carbon by region, wind forecast error and grid frequency, from open data.">
+<link rel="stylesheet" href="status.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <h1>GB grid data</h1>
+    <nav aria-label="Site">
+      <a href="index.html">Pipeline status</a>
+      <a href="https://github.com/skeptre/gb-grid-pipeline">Source on GitHub</a>
+    </nav>
+  </header>
+
+  <div id="banner-slot"></div>
+
+  <div class="headline" id="headline" aria-live="polite">
+    <h2 id="headline-title">Loading data…</h2>
+    <p id="headline-detail"></p>
+  </div>
+
+  <div class="controls" id="controls">
+    <span class="lead" id="range-label">Show the last</span>
+    <div class="range" role="radiogroup" aria-labelledby="range-label">
+      <label><input type="radio" name="range" value="7"><span>7 days</span></label>
+      <label><input type="radio" name="range" value="30" checked><span>30 days</span></label>
+      <label><input type="radio" name="range" value="90"><span>90 days</span></label>
+    </div>
+  </div>
+  <div class="key gapkey" id="gapkey" role="group" aria-label="How gaps are drawn"></div>
+
+  <div id="content">
+    <section aria-labelledby="mix-title" id="sec-mix">
+      <h2 id="mix-title">What was GB's electricity made from?</h2>
+      <p class="note">Each column is one day. Its height is the average metered generation in MW, split by fuel group. The line is demand. Metered means measured on the transmission network, so most solar is not included.</p>
+      <div class="key"><span class="k-wind">Wind</span><span class="k-renew">Other renewables</span><span class="k-nuclear">Nuclear</span><span class="k-gas">Gas</span><span class="k-other2">Other</span><span class="k-demand">Demand</span></div>
+      <figure class="chart">
+        <p class="panel-label">Average metered generation, MW</p>
+        <div class="placeholder ph-mix" id="mix-empty">Loading…</div>
+        <div class="plot" id="mix-plot" tabindex="0" role="group" aria-roledescription="chart" aria-describedby="mix-readout" hidden></div>
+        <p class="readout" id="mix-readout"></p>
+      </figure>
+      <details class="data" id="mix-details"><summary>Show these numbers as a table</summary><div class="tablewrap" id="mix-table" tabindex="0" role="region" aria-label="Generation mix and demand by day"></div></details>
+    </section>
+
+    <section aria-labelledby="wc-title" id="sec-wc">
+      <h2 id="wc-title">Did windier days mean cleaner electricity?</h2>
+      <p class="note">Both charts share one time axis. Carbon is a NESO forecast, not a measurement.</p>
+      <figure class="chart">
+        <div class="placeholder ph-wc" id="wc-empty">Loading…</div>
+        <div class="plot" id="wc-plot" tabindex="0" role="group" aria-roledescription="chart" aria-describedby="wc-readout" hidden>
+          <p class="panel-label">Wind share of transmission-metered generation (most solar not included), %</p>
+          <div id="wind-plot"></div>
+          <p class="panel-label">Carbon intensity of GB electricity, gCO2/kWh (carbon = NESO forecast)</p>
+          <div id="carbon-plot"></div>
+        </div>
+        <p class="readout" id="wc-readout"></p>
+      </figure>
+      <details class="data" id="wc-details"><summary>Show these numbers as a table</summary><div class="tablewrap" id="wc-table" tabindex="0" role="region" aria-label="Wind share and carbon by day"></div></details>
+    </section>
+
+    <section aria-labelledby="region-title" id="sec-region">
+      <h2 id="region-title">Which parts of GB had the cleanest electricity?</h2>
+      <p class="note">The dot is the average carbon intensity over the days chosen. The line runs from the lowest to the highest half hour. Cleanest at the top. The dashed line is the GB average.</p>
+      <figure class="chart">
+        <p class="panel-label">Carbon intensity, gCO2/kWh (carbon = NESO forecast)</p>
+        <div class="placeholder ph-region" id="region-empty">Loading…</div>
+        <div class="plot" id="region-plot" tabindex="0" role="group" aria-roledescription="chart" aria-describedby="region-readout" hidden></div>
+        <p class="readout" id="region-readout"></p>
+      </figure>
+      <details class="data" id="region-details"><summary>Show these numbers as a table</summary><div class="tablewrap" id="region-table" tabindex="0" role="region" aria-label="Carbon intensity by region"></div></details>
+    </section>
+
+    <section aria-labelledby="err-title" id="sec-err">
+      <h2 id="err-title">How far off were the wind forecasts?</h2>
+      <p class="note">Hourly wind forecasts compared with metered wind, by how far ahead they were made. The bar is the average error in MW, ignoring direction. Each dot is one day.</p>
+      <figure class="chart">
+        <p class="panel-label">Average error, MW</p>
+        <div class="placeholder ph-err" id="err-empty">Loading…</div>
+        <div class="plot" id="err-plot" tabindex="0" role="group" aria-roledescription="chart" aria-describedby="err-readout" hidden></div>
+        <p class="readout" id="err-readout"></p>
+      </figure>
+      <details class="data" id="err-details"><summary>Show these numbers as a table</summary><div class="tablewrap" id="err-table" tabindex="0" role="region" aria-label="Wind forecast error by horizon"></div></details>
+    </section>
+
+    <section aria-labelledby="freq-title" id="sec-freq">
+      <h2 id="freq-title">How long was grid frequency outside its limits?</h2>
+      <p class="note">Each column is the number of seconds in that day when frequency was outside 49.8 to 50.2 Hz. The readout also gives the day's lowest and highest frequency in Hz.</p>
+      <figure class="chart">
+        <p class="panel-label">Seconds outside the limits, per day</p>
+        <div class="placeholder ph-freq" id="freq-empty">Loading…</div>
+        <div class="plot" id="freq-plot" tabindex="0" role="group" aria-roledescription="chart" aria-describedby="freq-readout" hidden></div>
+        <p class="readout" id="freq-readout"></p>
+      </figure>
+      <details class="data" id="freq-details"><summary>Show these numbers as a table</summary><div class="tablewrap" id="freq-table" tabindex="0" role="region" aria-label="Grid frequency by day"></div></details>
+    </section>
+  </div>
+
+  <footer id="footer"></footer>
+</main>
+
+<script src="dashboard.js"></script>
+</body>
+</html>
