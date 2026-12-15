@@ -472,6 +472,20 @@ The next hourly run tries again, so nothing needs undoing. To try now: run the
 Pipeline workflow by hand, or locally
 `uv run gridpipe --env-file .env.azure status --out /tmp/site` (read only).
 
+## The dashboard page shows a message instead of charts
+
+`dashboard.html` reads `status.json` and `data/*.json` from the same site. What it says:
+
+| The page says | Meaning | What to do |
+| --- | --- | --- |
+| "Dashboard data could not be updated." | `meta.json` has `export_error`. The charts are gone until the next good run (no older copy is kept) | See [Dashboard data was not updated](#the-status-page-says-dashboard-data-was-not-updated) |
+| "Dashboard data could not be loaded." | `data/meta.json` did not load (the page names the HTTP status, or says it could not be fetched) | Reload. If it repeats, check that the site was deployed and `data/meta.json` exists on it |
+| "Data is being updated. Reload in a minute." on one chart | That file's `generated_at` differs from `meta.json` after one retry: Pages served two deploys | Wait a minute and reload. Pages can lag about 10 minutes |
+| "No data to show yet." | Every data file is empty | The first `dbt build` has not run, or the database was reset. See the pipeline status page |
+| "No update for N hours." banner | `meta.generated_at` is over 2 hours old; the charts show the last data they received | See the next section |
+
+The range buttons only change the address (`#d=7`, `#d=30`, `#d=90`); nothing is stored.
+
 ## The status page says "No update for N hours"
 
 The page itself noticed that it has not been refreshed. Either every run is

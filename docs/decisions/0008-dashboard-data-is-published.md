@@ -1,6 +1,6 @@
 # 0008. The dashboard data is published as static JSON
 
-**Status:** accepted, 15 Dec 2026. Extends 0005.
+**Status:** accepted, 15 Dec 2026. Extends 0005. The page decisions were added with the page.
 
 ## Context
 
@@ -32,6 +32,19 @@ project's value is that it shows them.
   goes into `status.json` and `meta.json`, the job stays green, and the headline gets
   the line "Dashboard data was not updated (category)": an `ok` headline becomes
   `warn`, a worse one stays as it was. A missing table gives `rows: []` and `missing: true`.
+- **The page is static and reads only `status.json` and `data/*.json`.** `dashboard.html`
+  has the same content security policy as `index.html`, no inline code, no library, and
+  puts every value into the page as text. Only `meta.json` and `status.json` are fetched
+  with `no-store`; each data file is fetched with `?v=<meta.generated_at>` and one retry,
+  and is accepted only if its `generated_at` equals `meta.json`'s.
+- **A failed export shows only the headline.** The deploy has no data files then, and the
+  page shows "Dashboard data could not be updated." until the next good run. There is no
+  copy of the last good data (the user decided this; a copy would be older data under a
+  fresh page).
+- **Gaps and flagged days are drawn,** from `meta.days`, never filled or dropped. The wind
+  forecast error chart keeps the mean of the day, with nothing hidden.
+- **No price until there is a market file.** The page has a slot for prices only when
+  `meta.files` lists market files. Today it shows none.
 - `meta.json` holds no pipeline or dbt state. The page reads `status.json` for the
   verdict, so there is one source of truth.
 
@@ -41,7 +54,7 @@ project's value is that it shows them.
   days. The 90-day half-hourly files are over 80% of it. Longer history would need a
   different layout (for example one file per month).
 - GitHub Pages may serve files up to about 10 minutes old, so a reader can get files from
-  two different hours. Every file has `generated_at`, and the page (coming later) checks that they match.
+  two different hours. Every file has `generated_at`, and the page checks that they match and retries once.
 - Region names reach the page from the data. The page must treat them as text, never as HTML.
 - Each deploy replaces the whole site. After a failed export the site has no data files
   (only `meta.json` with the error) until the next hourly run succeeds.

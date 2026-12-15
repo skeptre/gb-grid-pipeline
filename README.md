@@ -8,6 +8,7 @@ dbt, raises an alert when a run fails, and publishes a status page and the
 data files for a dashboard.
 
 - **Status page:** published to GitHub Pages once it is switched on (see [Running it](#running-it))
+- **Dashboard:** `dashboard.html` on the same site, five charts of the last 7, 30 or 90 days (see [The dashboard page](#the-dashboard-page))
 - **Stack:** Python 3.11, PostgreSQL 16, dbt, GitHub Actions, Azure (Bicep, PostgreSQL Flexible Server, Blob Storage, Entra OIDC)
 
 ## How it works
@@ -95,8 +96,8 @@ sequenceDiagram
 ### Dashboard data
 
 `gridpipe status --out site` also writes `site/data/*.json`, so the published
-site carries the gold numbers (the dashboard page that reads them comes in a
-later change). The files are plain JSON in one object each:
+site carries the gold numbers, and [the dashboard page](#the-dashboard-page)
+reads them. The files are plain JSON in one object each:
 `generated_at`, `columns`, `rows` (a list per row, in column order), `attribution` and `changes`.
 Every file carries its own licence text, because a file can be fetched on its own.
 `NaN` has no JSON form and is written as `null`.
@@ -123,6 +124,33 @@ Every file carries its own licence text, because a file can be fetched on its ow
   A table that does not exist gives an empty file with `missing: true`.
 - Size: about 0.7 MB in all (190 kB compressed) for 100 days; the 90-day files are
   the largest. See [decision 0008](docs/decisions/0008-dashboard-data-is-published.md).
+
+### The dashboard page
+
+`dashboard.html` (with `dashboard.js` and `dashboard.css`, after `status.css`) is a
+static page next to `index.html`; the masthead of each links to the other. It asks the
+site for `status.json` and `data/*.json` and nothing else (the content security policy is
+the same as the status page's, and there is no inline script or style).
+
+- **Five charts:** the generation mix with demand; wind share over forecast carbon
+  intensity on one time axis; carbon intensity by region (ranked); wind forecast error by
+  horizon; time outside 49.8-50.2 Hz. Each has a one-sentence text alternative, a readout
+  for hover, touch and the arrow keys, and a "Show the numbers" table.
+- **Range:** 7, 30 or 90 days (default 30), kept in the address as `#d=7`, `#d=30`, `#d=90`.
+- **Gaps are drawn, not hidden.** A missing day is a faint band with a dashed stub,
+  a day the data checks flagged as incomplete is hatched with a diamond, and today is a
+  dashed outline ("so far"). None of them relies on colour alone.
+- **States:** loading; "No data to show yet."; "Dashboard data could not be updated."
+  (the export failed: the page shows only that headline until the next good run, with
+  no copy of older data); "Dashboard data could not be loaded." (`meta.json` did not
+  load); and "Data is being updated. Reload in a minute." on a chart whose file is from a
+  different hour than `meta.json` (the page retries once first). A banner shows the
+  pipeline verdict when it is a warning or a problem, and "No update for N hours." when the
+  data is over 2 hours old.
+- **Prices:** there is no price chart. A slot for one appears only when `meta.files`
+  lists market files; today nothing is shown.
+- Carbon intensity is always labelled a NESO forecast. Wind share is of
+  transmission-metered generation (most solar is not included).
 
 ### Numbers
 
