@@ -485,12 +485,18 @@ FROM ops.quarantine;
 **Time.** One table rewrite, one grouping, one delete and one index, on this
 table only, with the table locked until the end. If the lock cannot be had
 within 30 seconds the migration fails cleanly and the next hourly run tries
-again. These are estimates; they get replaced by measured times once taken:
+again. The local times were measured on a Linux machine with PostgreSQL 16, on synthetic rows
+(one bad fuel type, every record repeated); the Azure times are an estimate of
+3 to 10 times slower, not measured:
 
-| Rows (different records) | On a laptop | On the Azure B1ms server |
+| Rows (different records) | Local machine (measured) | On the Azure B1ms server (estimate) |
 | --- | --- | --- |
-| 240,000 (1,400): about one month of one always-bad fuel type | about 5 s (estimate) | 15-60 s (estimate) |
-| 2,900,000 (17,500): about one year of the same | about 1 min (estimate) | 3-10 min (estimate) |
+| 240,000 (1,400): about one month of one always-bad fuel type | 1.9 s | 6-20 s |
+| 2,900,000 (17,500): about one year of the same | 71 s | 4-12 min |
+
+The table is about 35% larger afterwards, until a `VACUUM` (the merged rows
+stay as dead space; `VACUUM FULL ops.quarantine` gives it back and locks the
+table while it runs, so do that with the workflow disabled).
 
 Both fit the 30-minute job limit. A normal table (a few bad records, each
 repeated about 190 times in 8 days) is far smaller and takes about 2 seconds.
@@ -506,7 +512,7 @@ but the hourly job would fail each hour):
 3. `uv run gridpipe --env-file .env.azure migrate`. It prints `applied: [5]`.
 4. Enable the workflow again.
 
-Expect up to the table's size in extra disk while it rewrites.
+Expect the table to need up to twice its size in disk while it rewrites.
 
 **Order of work.** In production the migration is the "Apply database
 migrations" step of the hourly job, which runs before loading, and the workflow
