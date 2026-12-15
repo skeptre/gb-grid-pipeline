@@ -63,7 +63,6 @@ class Source:
     extra_columns: tuple[str, ...]  # stored, but a change here is not a new version
     max_chunk: timedelta  # longest window asked for in one call
     lookback: timedelta  # how far before the last run to look again
-    deep_lookback: timedelta | None  # longer look-back once a day, for late revisions
     horizon: timedelta  # how far ahead of now to ask for (forecasts)
     build_request: Callable[[Window], tuple[str, dict[str, str]]]
     extract_records: Callable[[Any], list[dict]]

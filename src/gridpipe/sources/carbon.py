@@ -89,7 +89,6 @@ CARBON_REGIONAL = Source(
     extra_columns=('region_short_name', 'dno_region'),
     max_chunk=timedelta(days=1),
     lookback=timedelta(hours=2),
-    deep_lookback=None,
     horizon=timedelta(hours=96),
     build_request=_request,
     extract_records=_records,

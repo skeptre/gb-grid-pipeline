@@ -3,10 +3,12 @@
 For each source, one run does this:
 
     watermark (how far we got) - look-back  ->  now (+ forecast horizon)
-          cut into chunks -> for each chunk:
+          cut into chunks -> for each chunk, newest first:
               fetch -> save raw bytes -> parse -> load bronze
           all chunks loaded -> move the watermark to now
 
+A chunk that fails does not stop the others: the newest data still loads.
+Two failed chunks in a row stop the source, so an API outage ends quickly.
 If any chunk fails, that source's watermark stays where it was, so the next
 run asks for the same data again. Other sources still load. The run is then
 marked failed, which makes the GitHub job fail and raises the alert.
@@ -46,7 +48,7 @@ logger = logging.getLogger(__name__)
 # the last 7), so a brand-new deployment passes its first run without a backfill.
 FIRST_RUN_LOOKBACK = timedelta(days=9)
 MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
-DEEP_LOOKBACK_HOUR_UTC = 2  # the run in this UTC hour uses the longer look-back
+MAX_FAILURES_IN_A_ROW = 2  # then the source stops and the windows not tried are skipped
 
 
 @dataclass
@@ -82,10 +84,7 @@ def plan_windows(
     source: Source, high_water: datetime | None, now: datetime
 ) -> tuple[list[Window], bool]:
     """The windows to fetch this run, and whether catch-up was capped (a gap)."""
-    lookback = source.lookback
-    if source.deep_lookback and now.astimezone(UTC).hour == DEEP_LOOKBACK_HOUR_UTC:
-        lookback = source.deep_lookback
-    start = high_water - lookback if high_water else now - FIRST_RUN_LOOKBACK
+    start = high_water - source.lookback if high_water else now - FIRST_RUN_LOOKBACK
     floor = now - MAX_CATCH_UP
     gap = start < floor
     if gap:
@@ -174,30 +173,57 @@ def ingest_windows(
     run_id: int,
     windows: Sequence[Window],
 ) -> SourceResult:
+    """Load the windows newest first. Never raises an Exception.
+
+    A failed window is recorded in `result.error` and the next one is tried.
+    After MAX_FAILURES_IN_A_ROW failures in a row the rest are skipped.
+    """
     result = SourceResult(source.name)
-    for window in windows:
-        path, params = source.request(window)
-        response = fetch(client, _base_url(settings, source) + path, params)
-        # Keep the exact bytes before touching the database.
-        fetched_at = datetime.now(UTC).replace(microsecond=0)
-        key = raw_key(source.name, fetched_at, window)
-        store.put_bytes(key, gzip.compress(response.body))
-        parsed = source.parse(response.json())
-        batch = load_batch(
-            conn,
-            source,
-            run_id,
-            window,
-            key,
-            hashlib.sha256(response.body).hexdigest(),
-            response.status,
-            parsed,
-            fetched_at=fetched_at,
-        )
+    failures: list[str] = []
+    in_a_row = 0
+    skipped = 0
+    ordered = list(reversed(windows))
+    for position, window in enumerate(ordered):
+        try:
+            path, params = source.request(window)
+            response = fetch(client, _base_url(settings, source) + path, params)
+            # Keep the exact bytes before touching the database.
+            fetched_at = datetime.now(UTC).replace(microsecond=0)
+            key = raw_key(source.name, fetched_at, window)
+            store.put_bytes(key, gzip.compress(response.body))
+            parsed = source.parse(response.json())
+            batch = load_batch(
+                conn,
+                source,
+                run_id,
+                window,
+                key,
+                hashlib.sha256(response.body).hexdigest(),
+                response.status,
+                parsed,
+                fetched_at=fetched_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - a bad window must not block the newer data
+            logger.exception('%s: window %s failed', source.name, window)
+            failures.append(_short_error(exc))
+            in_a_row += 1
+            if in_a_row == MAX_FAILURES_IN_A_ROW:
+                skipped = len(ordered) - position - 1
+                break
+            continue
+        in_a_row = 0
         result.windows += 1
         result.fetched += batch.fetched
         result.inserted += batch.inserted
         result.quarantined += batch.quarantined
+    if failures:
+        if len(failures) == 1:
+            result.error = failures[0]
+        else:
+            counts = f'{len(failures)} of {len(windows)} windows failed'
+            if skipped:
+                counts += f', {skipped} skipped after {MAX_FAILURES_IN_A_ROW} failures in a row'
+            result.error = f'{counts}; first: {failures[0]}'
     return result
 
 
@@ -250,7 +276,8 @@ def run(
             logger.exception('%s failed', name)
             source_result = SourceResult(name, error=_short_error(exc))
         else:
-            set_watermark(conn, name, now)
+            if source_result.error is None:
+                set_watermark(conn, name, now)
         source_result.gap = gap
         _add(result, source_result)
 
