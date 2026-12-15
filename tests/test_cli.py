@@ -25,3 +25,14 @@ def test_sigterm_becomes_keyboard_interrupt():
     finally:
         child.kill()
         child.stdout.close()
+
+
+def test_azure_request_logs_are_quiet():
+    import logging
+
+    from gridpipe.cli import configure_logging
+
+    http_log = logging.getLogger('azure.core.pipeline.policies.http_logging_policy')
+    for verbose in (False, True):
+        configure_logging(verbose)
+        assert not http_log.isEnabledFor(logging.INFO)

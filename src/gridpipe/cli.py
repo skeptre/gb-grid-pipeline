@@ -56,6 +56,16 @@ def install_signal_handlers() -> None:
     signal.signal(signal.SIGTERM, stop)
 
 
+def configure_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
+    )
+    # The Azure SDK logs every request URL at INFO. That would put the storage
+    # account name in the public CI log, also with -v.
+    logging.getLogger('azure').setLevel(logging.WARNING)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='gridpipe', description='GB grid data pipeline')
     parser.add_argument('--env-file', type=Path, help='read KEY=VALUE settings from this file')
@@ -105,10 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     install_signal_handlers()
     args = build_parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
-    )
+    configure_logging(args.verbose)
     if args.env_file:
         load_env_file(args.env_file)
 
