@@ -276,6 +276,47 @@ def _dbt(cur) -> dict | None:
     return result
 
 
+def _database(cur) -> dict:
+    """The database size and the 5 largest tables (with their indexes), for the owner.
+
+    The disk is 32 GB and does not grow by itself, so a slow rise should be seen early.
+    """
+    cur.execute('SELECT pg_database_size(current_database()) AS size_bytes')
+    size = cur.fetchone()['size_bytes']
+    cur.execute(
+        """
+        SELECT n.nspname || '.' || c.relname AS name,
+               pg_total_relation_size(c.oid) AS size_bytes
+        FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'm', 'p')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\\_%'
+        ORDER BY size_bytes DESC, name
+        LIMIT 5
+        """
+    )
+    return {'size_bytes': size, 'largest_tables': cur.fetchall()}
+
+
+def _human_size(size: int) -> str:
+    if size < 1024:
+        return f'{size} B'
+    value = float(size)
+    for unit in ('kB', 'MB', 'GB', 'TB'):
+        value /= 1024
+        if value < 1024 or unit == 'TB':
+            return f'{value:.1f} {unit}'
+    raise AssertionError('unreachable')
+
+
+def format_database(database: dict) -> str:
+    """One line for the CI log, for example: database 1.2 GB; largest: bronze.x 812.4 MB, ..."""
+    tables = ', '.join(
+        f'{t["name"]} {_human_size(t["size_bytes"])}' for t in database['largest_tables']
+    )
+    return f'database {_human_size(database["size_bytes"])}; largest: {tables}'
+
+
 def _quarantine(cur) -> dict:
     """Distinct bad records seen in the last 24 hours (a repeat counts once)."""
     cur.execute(
@@ -417,6 +458,7 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
         sources = [_source(cur, now, name, *details) for name, details in SOURCES.items()]
         dbt = _dbt(cur)
         quarantine = _quarantine(cur)
+        database = _database(cur)
     status = {
         'generated_at': _json_value(now),
         'last_run': last_run,
@@ -424,6 +466,7 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
         'sources': sources,
         'dbt': dbt,
         'quarantine': quarantine,
+        'database': database,
         'right_now': _right_now(conn),
         'today': _today(conn, now),
         'repository': 'https://github.com/skeptre/gb-grid-pipeline',

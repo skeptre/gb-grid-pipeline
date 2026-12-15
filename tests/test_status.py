@@ -12,6 +12,7 @@ from gridpipe.status import (
     SOURCE_LABELS,
     SOURCES,
     build_status,
+    format_database,
     freshness,
     problems,
     verdict,
@@ -425,3 +426,34 @@ def test_verdict(status, state, heading, details):
     assert (result['state'], result['heading']) == (state, heading)
     if details is not None:
         assert result['details'] == details
+
+
+# ------------------------------------------------------------------ database size
+
+
+def test_database_size_and_largest_tables(db_conn, tmp_path):
+    replay(Settings(data_dir=tmp_path), 'fuelhh', [FIXTURES / 'fuelhh_2026-12-09.json'],
+           conn=db_conn, fetched_at=T1)
+
+    database = build_status(db_conn, now=NOW)['database']
+
+    assert database['size_bytes'] > 0
+    tables = database['largest_tables']
+    assert 1 <= len(tables) <= 5
+    assert tables[0]['name'] == 'bronze.elexon_fuelhh'
+    sizes = [t['size_bytes'] for t in tables]
+    assert sizes == sorted(sizes, reverse=True) and all(size > 0 for size in sizes)
+    assert not any(t['name'].startswith(('pg_catalog.', 'information_schema.')) for t in tables)
+
+
+def test_database_line_is_readable():
+    database = {
+        'size_bytes': int(1.2 * 1024**3),
+        'largest_tables': [
+            {'name': 'bronze.elexon_freq', 'size_bytes': int(812.4 * 1024**2)},
+            {'name': 'ops.quarantine', 'size_bytes': 48 * 1024},
+        ],
+    }
+    assert format_database(database) == (
+        'database 1.2 GB; largest: bronze.elexon_freq 812.4 MB, ops.quarantine 48.0 kB'
+    )

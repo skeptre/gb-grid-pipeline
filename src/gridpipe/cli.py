@@ -142,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             status.write_site(args.out, page)
             run = page['last_run'] or {}
             print(f"status page written to {args.out} (last run: {run.get('status', 'none')})")
+            print(status.format_database(page['database']))
             return 0
         if args.command == 'run':
             result = ingest.run(
