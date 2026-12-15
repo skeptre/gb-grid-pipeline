@@ -2,7 +2,7 @@
 odd raw keys, all-or-nothing behaviour, many versions, and a second cycle."""
 import shutil
 import subprocess
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import psycopg
 import pytest
@@ -11,6 +11,7 @@ from gridpipe.db import MIGRATIONS_DIR, apply_migrations
 from gridpipe.ingest import start_run
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES
+from gridpipe.timeutil import period_start_utc, to_utc_z
 from tests.conftest import REPO_ROOT, fixture_json
 from tests.test_migrations import OLD_BRONZE_CONSTRAINTS, UNDO_V004, _unique_constraints
 
@@ -357,3 +358,93 @@ def test_undo_keeps_only_the_highest_id_of_many_repeats(db_conn, table):
 
 def test_repo_root_has_the_script():
     assert (REPO_ROOT / 'scripts' / 'undo_v004.sql').is_file()
+
+
+# ----------------------------- upgrade path through dbt: 1a macro, V004, 1b macro
+
+OLD_MACRO = """{% macro latest_version(relation, key) -%}
+    select *
+    from (
+        select
+            b.*,
+            row_number() over (
+                partition by {{ key | join(', ') }} order by b.id desc
+            ) as version_rank
+        from {{ relation }} as b
+        {% if is_incremental() %}
+        where b.id > (select coalesce(max(_bronze_id), 0) from {{ this }})
+        {% endif %}
+    ) as ranked
+    where version_rank = 1
+{%- endmacro %}
+"""
+
+
+def dbt_in(project, *args) -> bool:
+    dbt_main = pytest.importorskip('dbt.cli.main')
+    result = dbt_main.dbtRunner().invoke(
+        [*args, '--project-dir', str(project), '--profiles-dir', str(project), '--quiet',
+         '--vars', '{period_check_start: "2026-01-01", missing_day_check_days: 0}']
+    )
+    return result.success
+
+
+def silver_wind(conn):
+    return dict(conn.execute(
+        "SELECT settlement_period, generation_mw FROM silver.silver_generation_by_fuel "
+        "WHERE fuel_type = 'WIND' ORDER BY 1"
+    ).fetchall())
+
+
+def test_silver_built_before_v004_carries_on_correctly_after_it(db_conn_old, tmp_path):
+    conn, folder = db_conn_old
+    # Bronze as the 1a code left it: key 1 has versions 100 then 200, key 2 has 50.
+    first = new_batch(conn, created_at=datetime(2026, 12, 9, 1, 0, tzinfo=UTC))
+    second = new_batch(conn, created_at=datetime(2026, 12, 9, 2, 0, tzinfo=UTC))
+    add_row(conn, 'elexon_fuelhh', first, 1, 1)
+    add_row(conn, 'elexon_fuelhh', first, 2, 3)
+    add_row(conn, 'elexon_fuelhh', second, 1, 2)
+    conn.execute("UPDATE bronze.elexon_fuelhh SET generation_mw = 100 WHERE id = 1")
+    conn.execute("UPDATE bronze.elexon_fuelhh SET generation_mw = 50 WHERE id = 2")
+    conn.execute("UPDATE bronze.elexon_fuelhh SET generation_mw = 200 WHERE id = 3")
+
+    project = tmp_path / 'dbt'
+    shutil.copytree(REPO_ROOT / 'dbt', project, ignore=shutil.ignore_patterns('target', 'logs'))
+    real_macro = (project / 'macros' / 'latest_version.sql').read_text()
+    (project / 'macros' / 'latest_version.sql').write_text(OLD_MACRO)
+    assert dbt_in(project, 'run', '--select', 'silver_generation_by_fuel')
+    assert silver_wind(conn) == {1: 200, 2: 50}
+
+    # V004 arrives, then the new macro and the first incremental run.
+    shutil.copy(V004, folder)
+    assert apply_migrations(conn, folder) == [4]
+    (project / 'macros' / 'latest_version.sql').write_text(real_macro)
+
+    fuelhh = SOURCES['fuelhh']
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    record = next(r for r in payload['data']
+                  if r['fuelType'] == 'WIND' and r['settlementPeriod'] == 1)
+    run_id = start_run(conn, 'manual')
+    # A newer value for key 1 and a first value for key 3.
+    # A late replay of an older response (key 2 = 999, fetched before the 50) must lose.
+    for period, generation, hour, minute in ((1, 300, 1, 0), (3, 70, 1, 0), (2, 999, 0, 30)):
+        start = to_utc_z(period_start_utc(date(2026, 12, 9), period))
+        row = dict(record, settlementPeriod=period, generation=generation, startTime=start)
+        parsed = fuelhh.parse({'data': [row]})
+        assert parsed.rows, parsed.rejects
+        day = 10 if hour else 9
+        stored = load_batch(conn, fuelhh, run_id, None, 'k', 'sha', 200, parsed,
+                            fetched_at=datetime(2026, 12, day, hour, minute, tzinfo=UTC))
+        assert stored.inserted == 1
+    assert dbt_in(project, 'run', '--select', 'silver_generation_by_fuel')
+    assert silver_wind(conn) == {1: 300, 2: 50, 3: 70}
+
+    everything = 'SELECT * FROM silver.silver_generation_by_fuel ORDER BY 1,2,3'
+    before = conn.execute(everything).fetchall()
+    assert dbt_in(project, 'run', '--full-refresh', '--select', 'silver_generation_by_fuel')
+    assert conn.execute(everything).fetchall() == before
+
+
+@pytest.fixture
+def db_conn_old(clean_db, tmp_path):
+    return clean_db, old_schema(clean_db, tmp_path)

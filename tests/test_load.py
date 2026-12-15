@@ -165,3 +165,72 @@ def test_known_limit_a_replayed_file_can_win_until_the_next_fetch(db_conn):
     # The next real fetch sees A and stores it, so A is the newest again.
     assert _load_wind(db_conn, 100, T4) == 1
     assert _newest_wind(db_conn) == 100
+
+
+# ------------------------------------------------ one key twice in one response
+
+
+def _silver(conn, model, select):
+    from tests.test_dbt import dbt_run  # imported here: the dbt tests need dbt installed
+
+    assert dbt_run('run', '--select', model).success
+    return conn.execute(select).fetchall()
+
+
+def test_duplicate_fuelhh_key_in_a_response_is_quarantined_and_silver_keeps_the_earlier_value(
+    db_conn,
+):
+    base = fixture_json('fuelhh_2026-12-09.json')
+    wind = next(r for r in base['data'] if r['fuelType'] == 'WIND' and r['settlementPeriod'] == 1)
+    run_id = start_run(db_conn, 'manual')
+    first = FUELHH.parse({'data': [dict(wind, generation=100)]})
+    load_batch(db_conn, FUELHH, run_id, None, 'k1', 'sha', 200, first, fetched_at=T1)
+
+    twice = {'data': [
+        dict(wind, generation=200),
+        dict(wind, generation=300),  # same key, other value: both are set aside
+        dict(wind, settlementPeriod=2, startTime='2026-12-09T00:30:00Z', generation=7),
+        dict(wind, settlementPeriod=2, startTime='2026-12-09T00:30:00Z', generation=7),  # identical
+    ]}
+    result = load_batch(
+        db_conn, FUELHH, run_id, None, 'k2', 'sha', 200, FUELHH.parse(twice), fetched_at=T2
+    )
+
+    assert (result.fetched, result.inserted, result.quarantined) == (4, 1, 2)
+    reasons = db_conn.execute('SELECT reason FROM ops.quarantine').fetchall()
+    assert reasons == [('duplicate_key',), ('duplicate_key',)]
+    rows = _silver(
+        db_conn, 'silver_generation_by_fuel',
+        'SELECT settlement_period, generation_mw FROM silver.silver_generation_by_fuel '
+        "WHERE fuel_type = 'WIND' ORDER BY 1",
+    )
+    assert rows == [(1, 100), (2, 7)]  # period 1 keeps the earlier version
+
+
+def test_duplicate_carbon_key_in_a_response_is_quarantined_and_silver_keeps_the_earlier_value(
+    db_conn,
+):
+    payload = fixture_json('carbon_regional_2026-12-09T00_02.json')
+    region = next(r for r in payload['data'][0]['regions'] if r['regionid'] == 18)
+    period = dict(payload['data'][0], regions=[region])
+    run_id = start_run(db_conn, 'manual')
+    first = CARBON.parse({'data': [period]})
+    assert load_batch(db_conn, CARBON, run_id, None, 'k1', 'sha', 200, first,
+                      fetched_at=T1).inserted == 1
+
+    forecast = region['intensity']['forecast']
+    other = dict(region, intensity=dict(region['intensity'], forecast=forecast + 50))
+    twice = {'data': [dict(period, regions=[other, region])]}
+    # `region` equals the stored value, but it differs from `other`: both go.
+    result = load_batch(
+        db_conn, CARBON, run_id, None, 'k2', 'sha', 200, CARBON.parse(twice), fetched_at=T2
+    )
+
+    assert (result.fetched, result.inserted, result.quarantined) == (2, 0, 2)
+    reasons = db_conn.execute('SELECT reason FROM ops.quarantine').fetchall()
+    assert reasons == [('duplicate_key',), ('duplicate_key',)]
+    rows = _silver(
+        db_conn, 'silver_carbon_regional',
+        'SELECT forecast_gco2_kwh FROM silver.silver_carbon_regional WHERE region_id = 18',
+    )
+    assert rows == [(region['intensity']['forecast'],)]

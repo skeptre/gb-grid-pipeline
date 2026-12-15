@@ -43,6 +43,7 @@ class Reject:
 class Parsed:
     rows: list[dict] = field(default_factory=list)
     rejects: list[Reject] = field(default_factory=list)
+    identical_copies: int = 0  # records dropped because the same key came twice, same values
 
 
 def record_hash(row: dict, fields: Sequence[str]) -> bytes:
@@ -111,6 +112,8 @@ class Source:
             elif key not in seen:
                 seen.add(key)
                 rows.append(row)
+            else:
+                parsed.identical_copies += 1
         parsed.rows = rows
 
 

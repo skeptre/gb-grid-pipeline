@@ -71,7 +71,7 @@ def load_batch(
     b_values = sql.SQL(', ').join(
         sql.SQL('b.{}').format(sql.Identifier(n)) for n in source.value_columns
     )
-    fetched = len(parsed.rows) + len(parsed.rejects)
+    fetched = len(parsed.rows) + len(parsed.rejects) + parsed.identical_copies
 
     with conn.transaction():
         batch_id = conn.execute(
