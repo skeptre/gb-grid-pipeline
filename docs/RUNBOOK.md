@@ -128,6 +128,9 @@ runs stopped altogether:
   Re-enable it on the Actions tab (Pipeline → Enable workflow).
 - **The `AZURE_STORAGE_ACCOUNT` variable was deleted**, so the job skips
   itself.
+- **The schedule fallback stopped.** If you use it, check the Worker's logs
+  and the token's expiry ([docs/SCHEDULER.md](SCHEDULER.md)). To pause the
+  pipeline on purpose, turn off the Worker (docs/SCHEDULER.md) and delete the token.
 
 To get an email when runs stop altogether, set the secret
 `HEALTHCHECK_URL` to a free check at healthchecks.io (period 1 hour, grace
@@ -140,7 +143,8 @@ To get an email when runs stop altogether, set the secret
   months after that.
 - **Budget alert:** after upgrading, run `infra/deploy.ps1 -BudgetEmail you@example.com`.
 - **Month 11:** decide whether to keep it running (billed from month 13) or
-  run `infra/teardown.ps1`.
+  run `infra/teardown.ps1`. Before that, turn off the Worker (docs/SCHEDULER.md)
+  and delete the token.
 
 ## Test the alerting
 

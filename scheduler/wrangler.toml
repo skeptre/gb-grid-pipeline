@@ -1,5 +1,8 @@
 name = "gb-grid-scheduler"
 main = "src/index.js"
+
+# No public *.workers.dev URL: this Worker only runs on its cron trigger.
+workers_dev = false
 compatibility_date = "2026-12-01"
 
 # Cron triggers always run in UTC.

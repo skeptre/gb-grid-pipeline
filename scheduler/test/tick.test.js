@@ -126,7 +126,8 @@ for (const status of [401, 422]) {
 test("POST error body is truncated to 300 characters", async (t) => {
   capture(t);
   const f = fake({ get: () => json({ total_count: 0 }), post: () => new Response("x".repeat(5000), { status: 500 }) });
-  await assert.rejects(tick(env, NOW, f), (err) => {
+  await assert.rejects(tick(env, NOW, f, console.log, 0), (err) => {
+    assert.ok(err.message.includes("500"));
     assert.ok(err.message.length < 400);
     return true;
   });
@@ -158,4 +159,83 @@ test("worker.scheduled uses controller.scheduledTime and fetch", async (t) => {
   t.mock.method(globalThis, "fetch", f);
   await worker.scheduled({ scheduledTime: Date.parse("2026-12-15T06:53:00Z") }, env, {});
   assert.match(f.calls[0].url, /created=%3E%3D2026-12-15T06%3A00%3A00Z/);
+});
+
+// --- retry and success rules for the dispatch ---
+const ok204 = () => new Response(null, { status: 204 });
+const noRuns = () => json({ total_count: 0 });
+// POST answers from a list, one per call; an Error in the list is thrown.
+function postSeq(...answers) {
+  let i = 0;
+  return () => {
+    const a = answers[Math.min(i++, answers.length - 1)];
+    if (a instanceof Error) throw a;
+    return a;
+  };
+}
+
+test("POST network error then 204: retries once and resolves", async (t) => {
+  const lines = capture(t);
+  const f = fake({ get: noRuns, post: postSeq(new TypeError("reset"), ok204()) });
+  const out = await tick(env, NOW, f, console.log, 0);
+  assert.equal(out, "dispatched");
+  assert.equal(posts(f).length, 2);
+  assert.ok(lines.some((l) => l.startsWith("warn:") && l.includes("retrying")));
+});
+
+test("POST network error twice: rejects after exactly 2 POSTs", async (t) => {
+  capture(t);
+  const f = fake({ get: noRuns, post: postSeq(new TypeError("reset"), new TypeError("reset again")) });
+  await assert.rejects(tick(env, NOW, f, console.log, 0), /reset again/);
+  assert.equal(posts(f).length, 2);
+});
+
+test("POST 503 then 204: retries once and resolves", async (t) => {
+  capture(t);
+  const f = fake({ get: noRuns, post: postSeq(new Response("busy", { status: 503 }), ok204()) });
+  const out = await tick(env, NOW, f, console.log, 0);
+  assert.equal(out, "dispatched");
+  assert.equal(posts(f).length, 2);
+});
+
+test("POST 503 twice: rejects with 503, exactly 2 POSTs", async (t) => {
+  capture(t);
+  const f = fake({ get: noRuns, post: postSeq(new Response("a", { status: 503 }), new Response("b", { status: 503 })) });
+  await assert.rejects(tick(env, NOW, f, console.log, 0), /503/);
+  assert.equal(posts(f).length, 2);
+});
+
+test("POST 401 and 422 are not retried", async (t) => {
+  capture(t);
+  for (const status of [401, 404, 422]) {
+    const f = fake({ get: noRuns, post: () => new Response("no", { status }) });
+    await assert.rejects(tick(env, NOW, f, console.log, 0), new RegExp(String(status)));
+    assert.equal(posts(f).length, 1);
+  }
+});
+
+test("the retry waits (default delay is about 5 s)", async (t) => {
+  capture(t);
+  const f = fake({ get: noRuns, post: postSeq(new Response("x", { status: 502 }), ok204()) });
+  const start = Date.now();
+  await tick(env, NOW, f, console.log, 30);
+  assert.ok(Date.now() - start >= 25);
+});
+
+test("GET 200 with no total_count: dispatches with a warning", async (t) => {
+  const lines = capture(t);
+  const f = fake({ get: () => json({ workflow_runs: [] }), post: ok204 });
+  const out = await tick(env, NOW, f, console.log, 0);
+  assert.equal(out, "get-failed-dispatched");
+  assert.equal(posts(f).length, 1);
+  assert.ok(lines.some((l) => l.startsWith("warn:") && l.includes("total_count")));
+});
+
+test("a non-204 2xx dispatch answer (200 with run details) counts as success", async (t) => {
+  capture(t);
+  const f = fake({ get: noRuns, post: () => json({ workflow_run_id: 1, run_url: "x" }, 200) });
+  const out = await tick(env, NOW, f, console.log, 0);
+  assert.equal(out, "dispatched");
+  assert.equal(posts(f).length, 1);
+  assert.equal(JSON.parse(posts(f)[0].init.body).return_run_details, undefined);
 });

@@ -17,6 +17,8 @@ function headers(token) {
   };
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function snippet(text) {
   return String(text ?? "").slice(0, 300);
 }
@@ -25,7 +27,7 @@ function snippet(text) {
  * One tick. Returns the decision string. Throws if the dispatch fails or the token is missing.
  * `fetchFn` is injectable for tests. `log` receives one line per decision.
  */
-export async function tick(env, now = new Date(), fetchFn = fetch, log = console.log) {
+export async function tick(env, now = new Date(), fetchFn = fetch, log = console.log, retryDelayMs = 5000) {
   const token = env?.GITHUB_TOKEN;
   if (!token) {
     throw new Error("GITHUB_TOKEN secret is not set. Run: npx wrangler secret put GITHUB_TOKEN");
@@ -57,12 +59,25 @@ export async function tick(env, now = new Date(), fetchFn = fetch, log = console
   }
 
   // 2. Nothing this hour (or we could not tell): start the workflow.
-  const res = await fetchFn(`${base}/dispatches`, {
-    method: "POST",
-    headers: { ...headers(token), "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: env.GIT_REF }),
-  });
-  if (res.status !== 204) {
+  // One retry after a short wait on a network error or a 5xx answer.
+  const dispatch = () =>
+    fetchFn(`${base}/dispatches`, {
+      method: "POST",
+      headers: { ...headers(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: env.GIT_REF }),
+    });
+  let res = null;
+  try {
+    res = await dispatch();
+  } catch (err) {
+    console.warn(`warn: POST dispatch failed (${err?.name ?? "Error"}); retrying once`);
+  }
+  if (res === null || res.status >= 500) {
+    if (res) console.warn(`warn: POST dispatch returned ${res.status}; retrying once`);
+    await sleep(retryDelayMs);
+    res = await dispatch(); // a network error on the retry is thrown as is
+  }
+  if (!res.ok) {
     let text = "";
     try {
       text = snippet(await res.text());
