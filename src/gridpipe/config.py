@@ -61,6 +61,21 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
 
 
+def read_env_file(path: Path) -> dict[str, str]:
+    """The KEY=VALUE lines of a file. Blank lines and # comments are skipped.
+
+    Only reads: nothing is put into the environment.
+    """
+    values: dict[str, str] = {}
+    for raw in Path(path).read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
 def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
     """Read KEY=VALUE lines into the environment. Blank lines and # comments are skipped.
 
@@ -68,9 +83,5 @@ def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
     replaced by a file on disk.
     """
     target = os.environ if env is None else env
-    for raw in Path(path).read_text(encoding='utf-8').splitlines():
-        line = raw.strip()
-        if not line or line.startswith('#') or '=' not in line:
-            continue
-        key, value = line.split('=', 1)
-        target.setdefault(key.strip(), value.strip())
+    for key, value in read_env_file(path).items():
+        target.setdefault(key, value)

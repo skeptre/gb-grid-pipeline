@@ -7,6 +7,7 @@
     gridpipe wait-db                      wait until the database accepts connections
     gridpipe record-dbt-results FILE      keep dbt test and model results (run_results.json)
     gridpipe status --out DIR             write the status page (status.json + index.html)
+    gridpipe setup-pipeline-login         the pipeline's own database login (run as the admin)
 
 Database settings come from PGHOST, PGUSER, PGPASSWORD, PGDATABASE, ... or
 from a file given with --env-file (for example .env.azure).
@@ -111,6 +112,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = commands.add_parser('status', help='write the status page files')
     status.add_argument('--out', type=Path, required=True, help='folder for the page')
+
+    setup = commands.add_parser(
+        'setup-pipeline-login',
+        help="create or repair the pipeline's own database login (run with the admin's file)",
+    )
+    setup.add_argument('--login', default='gridpipe', help='name of the login (default: gridpipe)')
+    setup.add_argument(
+        '--out', type=Path, default=Path('.env.pipeline'),
+        help='where the new settings file goes (default: .env.pipeline)',
+    )
+    setup.add_argument('--repo', default='skeptre/gb-grid-pipeline', help='GitHub repository')
+    modes = setup.add_mutually_exclusive_group()
+    modes.add_argument('--rehearse', action='store_true',
+                       help='do everything, test it as the login, then roll back')
+    modes.add_argument('--check', action='store_true',
+                       help='read only: the facts and any object the login does not own')
+    modes.add_argument('--rotate', action='store_true', help='a new password, then repair')
+    modes.add_argument('--undo', action='store_true',
+                       help='hand everything back to the admin and drop the login')
+    setup.add_argument('--force', action='store_true',
+                       help='with --undo: go on when GitHub cannot be asked')
     return parser
 
 
@@ -123,6 +145,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == 'wait-db':
         return 0 if db.wait_for_db(args.timeout, args.interval) else 1
+
+    if args.command == 'setup-pipeline-login':
+        from gridpipe import dblogin
+
+        chosen = [m for m in ('rehearse', 'check', 'rotate', 'undo') if getattr(args, m)]
+        mode = chosen[0] if chosen else 'switch'
+        with db.connect() as conn:
+            return dblogin.run_setup(
+                conn, mode=mode, login=args.login, env_file=args.env_file, out=args.out,
+                repo=args.repo, force=args.force,
+            )
 
     # Imported here so `gridpipe --help` works without a database.
     from gridpipe import dbt_results, ingest, status
