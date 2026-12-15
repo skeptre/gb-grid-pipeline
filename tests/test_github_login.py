@@ -4,6 +4,7 @@ The real `gh` is never run: tests/fake_gh.py puts a fake first on PATH that
 records the arguments and the exact bytes sent on stdin.
 """
 import os
+import secrets
 
 import pytest
 
@@ -12,8 +13,10 @@ from gridpipe.config import env_conflicts, read_env_file
 from gridpipe.githublogin import set_github_login
 from tests.fake_gh import FakeGh, no_gh
 
-LOGIN_PASSWORD = 'pa$$ w"ord-with_odd chars'  # spaces, quotes and $ must survive the trip
-ADMIN_PASSWORD = 'admin-pw-for-tests-2'
+# Made up at run time, so no password text is in the code. The login's has a space, a double
+# quote and a $, which must survive the trip to gh.
+LOGIN_PASSWORD = secrets.token_urlsafe(12) + ' $"' + secrets.token_urlsafe(12)
+ADMIN_PASSWORD = secrets.token_urlsafe(24)
 PGVARS = ('PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE')
 
 
