@@ -102,7 +102,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 227 pytest tests; dbt: 40 data tests + 4 unit tests |
+| Tests | 228 pytest tests; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
