@@ -69,8 +69,12 @@ response. Download one response, compare it with the recorded sample in
 
 **You see:** `FAIL` lines for one or more tests in the dbt log. The status
 page lists the tests that did not pass. `WARN` lines do not fail the run;
-they show on the status page and the day shows `is_complete = false` in
-`gold_daily_summary`.
+they show on the status page. Only three warnings also set
+`is_complete = false` for that day in `gold_daily_summary`: a missing half
+hour, a half hour with too few fuel types, and demand that is 0 or missing.
+Other warnings (frequency limits, a new fuel type) do not.
+A source with no rows at all on a finished day is not a gap for the big-gap
+check: `assert_no_missing_recent_days` catches it and fails the run.
 
 **It means:** the data broke a rule. Every failing test saves its rows in
 schema `dq_failures`, one table per test, named after the test:

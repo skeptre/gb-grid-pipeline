@@ -102,6 +102,7 @@ unit_tests:
           - {settlement_date: 2026-12-04, expected_periods: 2}
           - {settlement_date: 2026-12-05, expected_periods: 2}
           - {settlement_date: 2026-12-06, expected_periods: 2}
+          - {settlement_date: 2026-12-07, expected_periods: 2}
       - input: ref('gold_generation_halfhourly')
         rows:
           - {settlement_date: 2026-12-01, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
@@ -115,6 +116,8 @@ unit_tests:
           - {settlement_date: 2026-12-05, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
           - {settlement_date: 2026-12-06, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
           - {settlement_date: 2026-12-06, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-07, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 0, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-07, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
       - input: ref('silver_carbon_regional')
         rows: []
       - input: ref('silver_frequency')
@@ -127,3 +130,4 @@ unit_tests:
         - {settlement_date: 2026-12-04, is_complete: false}
         - {settlement_date: 2026-12-05, is_complete: false}
         - {settlement_date: 2026-12-06, is_complete: true}
+        - {settlement_date: 2026-12-07, is_complete: false}
