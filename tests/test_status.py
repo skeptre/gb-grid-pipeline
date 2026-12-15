@@ -1,4 +1,5 @@
 import json
+import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -551,7 +552,10 @@ def test_an_export_failure_keeps_a_worse_state_and_adds_the_line(status):
 
 
 def test_an_export_failure_with_an_unknown_category_says_other():
-    result = verdict(with_export_failure(make_status(), 'password=hunter2'))
+    # a made-up category that looks like a secret: it must never reach the page
+    odd = 'password=' + secrets.token_urlsafe(12)
+    result = verdict(with_export_failure(make_status(), odd))
+    assert odd not in str(result)
     assert result['details'] == [EXPORT_LINE.format('other')]
 
 
