@@ -178,8 +178,12 @@ docker run --rm --env-file .env -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data"
 `.env` is a local database. Do not point the container at Azure
 (`.env.azure`) casually. The hourly workflow runs one job at a time, and a
 container run does not follow that rule, so it can write production data
-at the same time as the workflow. If you must, add `--trigger manual`, and
-only when no workflow run is in progress.
+at the same time as the workflow. `--trigger manual` only marks the run as
+manual in the run history. It does not stop two runs at once: `run` takes
+no lock. If you must, run it only when the Actions tab shows no run in
+progress, and not near minute 17 or 23 of the hour. A container run with
+`GRIDPIPE_STORE=local` against Azure also keeps no raw copy in Blob
+storage, so those rows could not be replayed from raw files.
 
 A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 `GRIDPIPE_STORE=local` keeps the raw files in `./data` instead. On Linux the

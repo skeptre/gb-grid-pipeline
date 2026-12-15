@@ -86,7 +86,11 @@ the region is barred.
 Do not run it again just to be safe. Each run:
 
 - makes a **new database password** and sets it on the server;
-- sets the `PGPASSWORD` secret and the `PGUSER` and `PGHOST` variables again;
+- sets the `PGPASSWORD` secret and the `PGUSER` and `PGHOST` variables again,
+  but only if `gh` is installed and signed in. If not, the script only
+  prints the values. The new password is already on the server, so every
+  hourly run fails until you copy `PGPASSWORD` into the GitHub secret by
+  hand. Read the end of the script's output to check which case you got;
 - rewrites `.env.azure` with the new password;
 - makes a run that is in progress fail, because its password stops working.
 
@@ -111,8 +115,8 @@ you at 50% actual spend and when the forecast passes 100%. A budget alerts; it
 does not stop spending. Free-trial subscriptions often refuse budgets: the
 command then fails with an error. Run it again after upgrading.
 
-(The script's `-BudgetEmail` option does the same, but it also does
-everything in "Running the script again".)
+(The script's `-BudgetEmail` option also does everything the script does,
+including the new password.)
 
 ### What the pipeline identity may do
 
@@ -142,7 +146,10 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
 1. **First run, empty fields.** Loads the last 9 days of every source and
    builds the models (9 days is what the data checks look at, so the first
    run can pass on its own). About 5 minutes.
-2. **History (backfill).** Run it again, one month at a time:
+2. **History (backfill).** Run it again, one month at a time. Start the
+   next month only after the previous run has finished green. Do not queue
+   several at once: GitHub keeps only one waiting run and cancels the older
+   one.
    - `backfill_start` = `2026-01-01`, `backfill_end` = `2026-01-31`,
      `sources` = `fuelhh,demand,windfor,carbon_regional`. Then the next month,
      and so on, up to yesterday. Starting on 2026-01-01 covers both 2026
@@ -150,9 +157,11 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
    - `freq` separately: `backfill_start` = 30 days ago, `sources` = `freq`
      (15-second data is large, so only a month).
 
-   Why months: the Azure sign-in in a run lasts about an hour. After that,
-   saving raw files fails. Time the first month, then size later runs by
-   how long it took (keep each well under an hour).
+   Why months: the workflow signs in to Azure once, and that sign-in lasts
+   about an hour (an assumption, not measured). After that, saving raw files
+   may fail. Time the first month. If it takes more than about an hour, use
+   half-months. For `freq`, start with one week to time it, then size the
+   rest by that.
 
    Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the
    gold tables in full at the end.
@@ -192,7 +201,7 @@ freshness` → close the firewall.
 | Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again (read [Running the script again](#running-the-script-again) first): it registers both subject formats. Run the workflow from `master` |
 | Workflow fails at "Wait for the database" | The server is stopped, or the firewall rule was not created | Start the server; read the firewall step |
 | "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run the budget command in "Budget alert" above after upgrading |
-| Local connection refused | Your public IP changed | Update the `deployer` rule: `az postgres flexible-server firewall-rule update -g rg-gb-grid -s <server> -n deployer --start-ip-address <ip> --end-ip-address <ip>`, or edit it in the portal (server → Networking). Do not run `deploy.ps1` for this |
+| Local connection refused | Your public IP changed | Update the `deployer` rule: `az postgres flexible-server firewall-rule update -g rg-gb-grid -s <server> -n deployer --start-ip-address <ip> --end-ip-address <ip>`, or edit it in the portal (server → Networking). `<server>` is the first part of `PGHOST` in `.env.azure`. `<ip>` is your public IP, for example from `curl https://api.ipify.org`. If the `deployer` rule does not exist, use `create` with the same flags. Do not run `deploy.ps1` for this |
 
 ## Teardown
 

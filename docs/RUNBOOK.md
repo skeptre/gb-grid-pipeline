@@ -15,7 +15,8 @@ flowchart TD
 
 The alert is one GitHub issue with the label `pipeline-failure`, assigned
 to the repository owner. Later failures add comments to it. The next
-successful run closes it, so a closed issue means a later run worked. After
+successful normal run closes it (a backfill does not), so a closed issue
+means a later run worked. After
 "no new data for 14 days", a backfill may still be needed.
 
 Useful queries (connect with the settings in `.env.azure`):
@@ -62,8 +63,10 @@ If a source has had **no new data for 14 days** (its watermark is older than
 the pipeline did not run; if data is missing, run gridpipe backfill`. A normal run only goes back
 14 days. Run the workflow by hand with `backfill_start` / `backfill_end` set
 to the missing dates (about one month per run; `freq` on its own) and
-`sources` set to that source. The Azure sign-in in a run lasts about an
-hour, and after that saving raw files fails. Known limit: this
+`sources` set to that source. Start the next run only after the previous one
+finished green; GitHub keeps only one waiting run. The Azure sign-in in a
+run lasts about an hour (assumption), and after that saving raw files may
+fail. Known limit: this
 alert closes itself on the next good run, also when a backfill is still
 needed. An outage of 7 to 14 days loses nothing, because everything since the
 watermark is fetched.
@@ -80,7 +83,7 @@ response. Download one response, compare it with the recorded sample in
 | Step | Likely cause | Fix |
 | --- | --- | --- |
 | Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed (read [Running the script again](AZURE_SETUP.md#running-the-script-again) first) |
-| Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again, after reading [Running the script again](AZURE_SETUP.md#running-the-script-again): it makes a new database password |
+| Open the database firewall | The identity lost its role, or the server is gone | Add the role back in the portal: server → Access control (IAM) → Add role assignment → "GB Grid Firewall Operator" → the app `gh-gb-grid-pipeline`. For the blob role, do the same on the storage account with "Storage Blob Data Contributor". Run `infra/deploy.ps1` again only as a last resort, after reading [Running the script again](AZURE_SETUP.md#running-the-script-again): it makes a new database password |
 | Open the database firewall | `not a public IPv4 address` | The IP lookup (ipify) gave a bad reply. Re-run the workflow |
 | Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
 
