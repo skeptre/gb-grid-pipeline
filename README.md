@@ -4,7 +4,8 @@ A data pipeline for live data from the Great Britain electricity grid. Every
 hour it loads generation by fuel type, demand, wind forecasts, grid
 frequency and regional carbon intensity forecasts into PostgreSQL on Azure.
 It keeps every revision of every figure, models and tests the data with
-dbt, raises an alert when a run fails, and publishes a status page.
+dbt, raises an alert when a run fails, and publishes a status page and the
+data files for a dashboard.
 
 - **Status page:** published to GitHub Pages once it is switched on (see [Running it](#running-it))
 - **Stack:** Python 3.11, PostgreSQL 16, dbt, GitHub Actions, Azure (Bicep, PostgreSQL Flexible Server, Blob Storage, Entra OIDC)
@@ -90,6 +91,38 @@ sequenceDiagram
 | `gold_wind_forecast_error` | day × forecast horizon: mean absolute error and bias of wind forecasts |
 | `gold_frequency_halfhourly` | half hour: min, max and mean Hz, seconds outside 49.8–50.2 Hz |
 | `gold_carbon_regional_daily` | day × region: mean, min and max forecast carbon intensity |
+
+### Dashboard data
+
+`gridpipe status --out site` also writes `site/data/*.json`, so the published
+site carries the gold numbers (the dashboard page that reads them comes in a
+later change). The files are plain JSON in one object each:
+`generated_at`, `columns`, `rows` (a list per row, in column order), `attribution` and `changes`.
+Every file carries its own licence text, because a file can be fetched on its own.
+`NaN` has no JSON form and is written as `null`.
+
+| File | Rows | Source |
+| --- | --- | --- |
+| `meta.json` | one object | what exists: days present, incomplete (fewer half hours or fuel types than expected) and missing; regions; per file rows, period covered, sources and whether its table was missing; `export_error` |
+| `daily_summary.json` | every UK day | `gold_daily_summary` |
+| `wind_forecast_error_daily.json` | every day × 4 horizons | `gold_wind_forecast_error` |
+| `carbon_regional_daily.json` | every day (and about 4 forecast days) × 18 regions | `gold_carbon_regional_daily` |
+| `halfhourly_90d.json` | every half hour of the last 90 UK days | `gold_generation_halfhourly`, with the GB carbon forecast from `silver_carbon_regional` |
+| `frequency_halfhourly_90d.json` | every half hour of the last 90 UK days | `gold_frequency_halfhourly` |
+
+- The export reads **only** gold and `silver_carbon_regional`, never bronze,
+  `ops.quarantine` or raw responses. It runs in one `REPEATABLE READ READ ONLY`
+  transaction with a 60 s statement timeout, so the files agree with each other.
+- "Last 90 days" starts at UK midnight of (UK today − 89 days). That bound is
+  worked out in Python for its own date and passed to the queries, so a clock
+  change does not cut off half hours (a test covers 22 Jan 2027, whose window starts
+  on the 50-period day 25 Oct 2026).
+- If the export fails, the status page is still written and the run still
+  passes, but the headline says "Dashboard data was not updated (category)" (see
+  the [runbook](docs/RUNBOOK.md#the-status-page-says-dashboard-data-was-not-updated)).
+  A table that does not exist gives an empty file with `missing: true`.
+- Size: about 0.7 MB in all (190 kB compressed) for 100 days; the 90-day files are
+  the largest. See [decision 0008](docs/decisions/0008-dashboard-data-is-published.md).
 
 ### Numbers
 
@@ -207,7 +240,7 @@ A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 
 | Path | What |
 | --- | --- |
-| `src/gridpipe/` | the `gridpipe` CLI: sources, HTTP client, loader, ingest flow, status page |
+| `src/gridpipe/` | the `gridpipe` CLI: sources, HTTP client, loader, ingest flow, status page, dashboard data export (`export.py`) |
 | `src/gridpipe/migrations/` | versioned SQL for the `ops` and `bronze` schemas |
 | `dbt/` | silver, intermediate and gold models, tests, the fuel type seed |
 | `tests/` | pytest suite and recorded API responses |
