@@ -39,16 +39,30 @@ WHERE run_id = (SELECT max(run_id) FROM ops.pipeline_runs) ORDER BY batch_id;
 loaded, and dbt still ran for them. The failed source's watermark did not
 move, so the next run asks for the same data again.
 
+A source loads its time windows newest first. A window that fails does not
+stop the others, so the newest data still loads even when an older window
+fails. The watermark moves only when every window worked, so the next run asks
+for the whole range again. After 2 failed windows in a row the source stops,
+and the error says how many windows were skipped (for example `2 of 4 windows
+failed, 2 skipped after 2 failures in a row; first: ...`).
+
 **Do:** usually nothing. Elexon and NESO have short outages; the next hourly
 run catches up through its look-back. If it fails for more than a few hours,
 check the API in a browser:
 - `https://data.elexon.co.uk/bmrs/api/v1/datasets/FUELHH?settlementDateFrom=<today>&settlementDateTo=<today>&format=json`
 - `https://api.carbonintensity.org.uk/regional`
 
-If a source was down for more than **14 days**, a normal run only goes back
-14 days and logs `GAP: older data needs a backfill`. Run the workflow by
-hand with `backfill_start` / `backfill_end` set to the missing dates and
-`sources` set to that source.
+The watermark is the newest data time that was loaded (forecasts: the run
+time), so a late feed is asked for again from where its data stopped.
+
+If a source has had **no new data for 14 days** (its watermark is older than
+14 days), the run fails with `no new data for 14 days: the feed may be down;
+if data is missing, run gridpipe backfill`. A normal run only goes back
+14 days. Run the workflow by hand with `backfill_start` / `backfill_end` set
+to the missing dates and `sources` set to that source. Known limit: this
+alert closes itself on the next good run, also when a backfill is still
+needed. An outage of 7 to 14 days loses nothing, because everything since the
+watermark is fetched.
 
 **If the error is `PayloadError`:** the API changed the shape of its
 response. Download one response, compare it with the recorded sample in
@@ -153,8 +167,8 @@ uv run gridpipe --env-file .env.azure replay --source fuelhh .\raw-copy\fuelhh\2
   quarantined, so only its raw file exists. The second A stored nothing (it
   was unchanged). Replaying the B file now makes B the newest value. Any next
   fetch of that key puts it right; a key that is no longer inside the
-  look-back needs the backfill. The look-back is 24 hours (7 days in the
-  02:00 UTC run) for generation and demand; wind forecasts 24 hours;
+  look-back needs the backfill. The look-back is 7 days for generation and
+  demand; wind forecasts 24 hours;
   frequency 1 hour; carbon 2 hours. For
   carbon forecasts the data covers up to 4 days after the fetch day. For wind
   forecasts (WINDFOR) the days follow `publish_time`, because that is what is
@@ -294,6 +308,24 @@ back. A code revert alone is not enough: the old code does not write
 7. Last resort: Azure point-in-time restore to before the merge (kept for 7
    days). It creates a new server, so `PGHOST` changes. Data after that point
    comes back with a backfill; the raw responses are also in Blob Storage.
+
+## The status page says "The last run has not finished"
+
+The newest run is still marked `running`. Either it is really running (look at
+the Actions tab), or it was stopped without writing its end. A run that is
+cancelled (Ctrl-C, or SIGTERM, which `gridpipe` turns into the same thing)
+ends as `failed` with `interrupted` in its error. Look at the last runs:
+
+```sql
+SELECT run_id, status, started_at, finished_at, error_message
+FROM ops.pipeline_runs ORDER BY run_id DESC LIMIT 5;
+```
+
+If an old row stays `running` after the job has ended, the process was killed
+without a chance to write (for example a runner crash). Nothing is lost: the
+next run starts fresh. In GitHub Actions a cancel reaches Python only when the
+step runs `exec uv run gridpipe ...` and the workflow has been updated to do
+that (planned in PR 2b). Until then a cancelled job can leave a `running` row.
 
 ## The status page says "No update for N hours"
 

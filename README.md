@@ -42,9 +42,11 @@ stores the time the API answered (`fetched_at`) and a hash of its values.
 - A revised figure adds exactly one new row. A figure that changes back (A, then B, then A again) adds a row too.
 - Silver keeps, for each key, the version fetched last. A response loaded late (a replay of an old file) is placed at its own fetch time, so it cannot replace a newer value (except a few cases, see the Replay part of RUNBOOK → Quarantine).
 
-Every hour the pipeline looks back 24 hours (7 days in the 02:00 UTC run)
-so it catches late revisions. That is cheap, because unchanged rows are
-skipped.
+Every hour the pipeline looks again at recent data, so it catches late
+revisions: 7 days for generation and demand, 24 hours for wind forecasts,
+2 hours for carbon forecasts, 1 hour for frequency. It counts back from the
+newest data already loaded, not from the clock, so a late feed leaves no gap.
+Unchanged rows are skipped, so this is cheap.
 
 ### One run
 
@@ -99,7 +101,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 162 pytest tests; dbt: 40 data tests + 4 unit tests |
+| Tests | 187 pytest tests; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
@@ -169,8 +171,11 @@ PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
 
 ```bash
 docker build -t gb-grid-pipeline .
-docker run --rm --env-file .env.azure gb-grid-pipeline run
+docker run --rm --env-file .env.azure -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
 ```
+
+A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
+`GRIDPIPE_STORE=local` keeps the raw files in `./data` instead.
 
 ## Repository map
 
