@@ -46,7 +46,7 @@ Every hour the pipeline looks again at recent data, so it catches late
 revisions: 7 days for generation and demand, 24 hours for wind forecasts,
 2 hours for carbon forecasts, 1 hour for frequency. Carbon counts back from
 the time of the last run; the other sources count back from the newest data
-already loaded, not from the clock, so a late feed leaves no gap.
+already loaded, not from the clock, so a feed that is late by up to 14 days leaves no gap.
 Unchanged rows are skipped, so this is cheap.
 
 ### One run
@@ -172,8 +172,14 @@ PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
 
 ```bash
 docker build -t gb-grid-pipeline .
-docker run --rm --env-file .env.azure -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
+docker run --rm --env-file .env -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
 ```
+
+`.env` is a local database. Do not point the container at Azure
+(`.env.azure`) casually. The hourly workflow runs one job at a time, and a
+container run does not follow that rule, so it can write production data
+at the same time as the workflow. If you must, add `--trigger manual`, and
+only when no workflow run is in progress.
 
 A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 `GRIDPIPE_STORE=local` keeps the raw files in `./data` instead. On Linux the

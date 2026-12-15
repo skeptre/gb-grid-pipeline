@@ -142,11 +142,17 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
 1. **First run, empty fields.** Loads the last 9 days of every source and
    builds the models (9 days is what the data checks look at, so the first
    run can pass on its own). About 5 minutes.
-2. **History (backfill).** Run it again with:
-   - `backfill_start` = `2026-01-01`, `sources` = `fuelhh,demand,windfor,carbon_regional`
-     (covers both 2026 clock changes)
-   - then `backfill_start` = 30 days ago, `sources` = `freq`
-     (15-second data is large, so only a month)
+2. **History (backfill).** Run it again, one month at a time:
+   - `backfill_start` = `2026-01-01`, `backfill_end` = `2026-01-31`,
+     `sources` = `fuelhh,demand,windfor,carbon_regional`. Then the next month,
+     and so on, up to yesterday. Starting on 2026-01-01 covers both 2026
+     clock changes.
+   - `freq` separately: `backfill_start` = 30 days ago, `sources` = `freq`
+     (15-second data is large, so only a month).
+
+   Why months: the Azure sign-in in a run lasts about an hour. After that,
+   saving raw files fails. Time the first month, then size later runs by
+   how long it took (keep each well under an hour).
 
    Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the
    gold tables in full at the end.
@@ -163,7 +169,7 @@ freshness` → close the firewall.
 - After upgrading, the free amounts continue for 12 months from sign-up:
   750 hours a month of a B1ms PostgreSQL server with 32 GB of storage, and
   5 GB of LRS hot blob storage. This project uses one B1ms server, 32 GB with
-  auto-grow off, and well under 1 GB of blobs.
+  auto-grow off, and about 1.5 GB of blobs a year (estimate). The free amount is 5 GB.
 - **After 12 months the same resources are billed.** Set a reminder for
   month 11 and run the teardown script, or accept the cost.
 

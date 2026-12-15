@@ -15,7 +15,8 @@ flowchart TD
 
 The alert is one GitHub issue with the label `pipeline-failure`, assigned
 to the repository owner. Later failures add comments to it. The next
-successful run closes it, so a closed issue means it recovered by itself.
+successful run closes it, so a closed issue means a later run worked. After
+"no new data for 14 days", a backfill may still be needed.
 
 Useful queries (connect with the settings in `.env.azure`):
 
@@ -60,7 +61,9 @@ If a source has had **no new data for 14 days** (its watermark is older than
 14 days), the run fails with `no new data for 14 days: the feed may be down or
 the pipeline did not run; if data is missing, run gridpipe backfill`. A normal run only goes back
 14 days. Run the workflow by hand with `backfill_start` / `backfill_end` set
-to the missing dates and `sources` set to that source. Known limit: this
+to the missing dates (about one month per run; `freq` on its own) and
+`sources` set to that source. The Azure sign-in in a run lasts about an
+hour, and after that saving raw files fails. Known limit: this
 alert closes itself on the next good run, also when a backfill is still
 needed. An outage of 7 to 14 days loses nothing, because everything since the
 watermark is fetched.
