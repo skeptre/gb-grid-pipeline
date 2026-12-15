@@ -1,0 +1,93 @@
+:root {
+  --paper: #e8edf1;      /* cool grey-blue, like a printed control schedule */
+  --ink: #1c2b3d;        /* navy drafting ink */
+  --ink-soft: #4f5f71;
+  --wind: #3a6fa8;
+  --rule: #b8c3cd;
+  --empty: #d3dbe2;
+  --fault: #b3261e;
+  --warn: #b7791f;
+  --body: 'Barlow', system-ui, sans-serif;
+  --head: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body {
+  margin: 0;
+  font: 400 1.0625rem/1.5 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--wind); outline-offset: 3px; }
+h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
+
+.masthead { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+            padding-bottom: 0.75rem; border-bottom: 1px solid var(--rule); }
+.masthead h1 { font-size: 1.125rem; letter-spacing: 0.01em; }
+.masthead a { font-size: 0.9375rem; color: var(--ink-soft); }
+
+.verdict { margin: 2.25rem 0 0; }
+.verdict h2 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; font-weight: 700;
+              max-width: 20ch; }
+.verdict[data-state="fail"] h2 { color: var(--fault); }
+.verdict[data-state="warn"] h2 { color: var(--warn); }
+.verdict p { margin: 0.75rem 0 0; color: var(--ink-soft); max-width: 62ch; }
+.verdict .error { color: var(--fault); }
+
+section { margin-top: 3rem; }
+section > h2 { font-size: 1.25rem; margin-bottom: 0.25rem; }
+.note { margin: 0; color: var(--ink-soft); font-size: 0.9375rem; max-width: 64ch; }
+
+/* Today, one bar per settlement period: the page's one big element. */
+.day { margin-top: 1.25rem; }
+.bars { display: grid; grid-template-columns: repeat(var(--periods, 48), 1fr); gap: 2px;
+        align-items: end; height: 13rem; border-bottom: 2px solid var(--ink); }
+.bar { position: relative; height: 100%; display: flex; flex-direction: column-reverse;
+       cursor: default; }
+.bar .other { background: var(--ink); }
+.bar .wind { background: var(--wind); }
+.bar.pending { border: 1px dashed var(--rule); border-bottom: 0; height: 0.75rem; }
+.bar:hover .other, .bar:focus-visible .other { background: #33475d; }
+.axis { display: flex; justify-content: space-between; color: var(--ink-soft);
+        font-size: 0.875rem; margin-top: 0.375rem; }
+.readout { margin: 0.9rem 0 0; min-height: 3em; }
+.readout strong { font-weight: 600; }
+.key { display: flex; gap: 1.25rem; font-size: 0.875rem; color: var(--ink-soft); margin-top: 0.5rem; }
+.key span::before { content: ''; display: inline-block; width: 0.7rem; height: 0.7rem;
+                    margin-right: 0.4rem; vertical-align: -0.05rem; }
+.key .k-wind::before { background: var(--wind); }
+.key .k-other::before { background: var(--ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .bar.grow { transform-origin: bottom; animation: rise 500ms cubic-bezier(.2,.7,.2,1) both;
+              animation-delay: calc(var(--i) * 12ms); }
+  @keyframes rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+}
+
+/* Hourly runs: a quiet strip. */
+.runs { display: flex; gap: 3px; height: 1.125rem; margin-top: 0.75rem; }
+.runs span { flex: 1; background: var(--ink); }
+.runs span.failed { background: var(--fault); }
+.runs span.running { background: transparent; border: 1px solid var(--ink); }
+
+table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9688rem; }
+th { font-weight: 500; color: var(--ink-soft); text-align: left; font-size: 0.875rem; }
+th, td { padding: 0.55rem 0.75rem 0.55rem 0; border-bottom: 1px solid var(--rule);
+         vertical-align: top; }
+td.num, th.num { text-align: right; }
+td .sub { display: block; color: var(--ink-soft); font-size: 0.8125rem; }
+td.late { color: var(--fault); }
+
+.facts { margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.facts li { padding: 0.35rem 0; }
+.facts .bad { color: var(--fault); }
+
+footer { margin-top: 3.5rem; padding-top: 1rem; border-top: 1px solid var(--rule);
+         font-size: 0.875rem; color: var(--ink-soft); }
+footer p { margin: 0.3rem 0; }
+
+@media (max-width: 40rem) {
+  .bars { height: 9rem; gap: 1px; }
+  .hide-small { display: none; }
+}

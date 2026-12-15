@@ -25,7 +25,7 @@ from psycopg.rows import dict_row
 from gridpipe.errors import CATEGORIES, SENTENCES
 from gridpipe.timeutil import LONDON, parse_utc, periods_in_day
 
-PAGE = Path(__file__).parent / 'status_page' / 'index.html'
+PAGE_DIR = Path(__file__).parent / 'status_page'
 RECENT_RUNS = 48
 
 BMRS_LICENCE = (
@@ -479,5 +479,5 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
 def write_site(out_dir: Path, status: dict) -> None:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(PAGE_DIR, out_dir, dirs_exist_ok=True)
     (out_dir / 'status.json').write_text(json.dumps(status, indent=1) + '\n', encoding='utf-8')
-    shutil.copyfile(PAGE, out_dir / 'index.html')
