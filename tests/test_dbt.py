@@ -5,7 +5,7 @@ Runs dbt in-process against the test database. Slower than the other tests
 (a few seconds per dbt call).
 """
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -14,25 +14,14 @@ from gridpipe.config import Settings
 from gridpipe.ingest import replay, start_run
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES
-from gridpipe.timeutil import london_midnight_utc, period_start_utc, periods_in_day, to_utc_z
 from tests.conftest import FIXTURES
+from tests.helpers import dbt_run, summer_payloads
 
 # Fetch times for the data these tests load, one hour apart.
 T1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 T2 = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)
 
 dbt_main = pytest.importorskip('dbt.cli.main')
-
-PROJECT = Path(__file__).resolve().parents[1] / 'dbt'
-VARS = '{period_check_start: "2026-01-01", missing_day_check_days: 0}'
-
-
-def dbt_run(*args: str, vars: str = VARS):
-    return dbt_main.dbtRunner().invoke(
-        [*args, '--project-dir', str(PROJECT), '--profiles-dir', str(PROJECT), '--vars', vars,
-         '--quiet']
-    )
-
 
 def dbt(*args: str) -> bool:
     return dbt_run(*args).success
@@ -173,43 +162,6 @@ def test_an_old_big_gap_only_warns(db_conn, tmp_path):
     found = statuses(result)
     assert found['assert_no_large_gap_per_day'] == 'pass'
     assert found['gold_daily_summary'] == 'success'
-
-
-def _z(moment):
-    return to_utc_z(moment)
-
-
-def summer_payloads(first: date, days: int):
-    """API-shaped data for `days` UK days from `first`: carbon region 18,
-    WIND in every half hour, and an hourly wind forecast made 3 h ahead.
-    Built here so the test does not depend on any file."""
-    carbon, fuelhh, windfor = [], [], []
-    for offset in range(days):
-        day = first + timedelta(days=offset)
-        for period in range(1, periods_in_day(day) + 1):
-            start = period_start_utc(day, period)
-            end = start + timedelta(minutes=30)
-            carbon.append({
-                'from': start.strftime('%Y-%m-%dT%H:%MZ'),
-                'to': end.strftime('%Y-%m-%dT%H:%MZ'),
-                'regions': [{
-                    'regionid': 18, 'dnoregion': 'GB', 'shortname': 'GB',
-                    'intensity': {'forecast': 100, 'index': 'low'}, 'generationmix': [],
-                }],
-            })
-            fuelhh.append({
-                'dataset': 'FUELHH', 'publishTime': _z(end), 'startTime': _z(start),
-                'settlementDate': day.isoformat(), 'settlementPeriod': period,
-                'fuelType': 'WIND', 'generation': 1000,
-            })
-        midnight = london_midnight_utc(day)
-        for hour in range(periods_in_day(day) // 2):
-            start = midnight + timedelta(hours=hour)
-            windfor.append({
-                'dataset': 'WINDFOR', 'publishTime': _z(start - timedelta(hours=3)),
-                'startTime': _z(start), 'generation': 1100,
-            })
-    return {'data': carbon}, {'data': fuelhh}, {'data': windfor}
 
 
 def test_gold_lookback_keeps_whole_uk_days_in_summer(db_conn, monkeypatch):

@@ -14,7 +14,8 @@ from gridpipe.ingest import start_run
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES
 from gridpipe.timeutil import period_start_utc, periods_in_day, to_utc_z
-from tests.test_dbt import dbt_run, statuses, summer_payloads
+from tests.helpers import dbt_run, summer_payloads
+from tests.test_dbt import statuses
 
 pytest.importorskip('dbt.cli.main')
 
