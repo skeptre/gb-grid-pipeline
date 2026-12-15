@@ -665,3 +665,119 @@ def test_a_failed_verify_rolls_everything_back(stage, capsys, monkeypatch):
     assert w.snapshot() == before
     assert not w.out.exists()
     assert not w.out.with_name(w.out.name + '.tmp').exists()
+
+
+# ======================================================== added by the Tester (PR 6, 15 Dec)
+# Each test below closes a gap found by breaking the code on purpose: a break that no
+# earlier test noticed. The break each one catches is named in its docstring.
+
+
+def seed_types(w, *, composite):
+    """Types owned by the admin in a project schema (nothing seeded before covered them)."""
+    with w.admin_conn() as conn:
+        conn.execute("CREATE TYPE bronze.t_mood AS ENUM ('ok', 'bad')")
+        conn.execute('CREATE DOMAIN bronze.t_positive AS integer CHECK (VALUE > 0)')
+        if composite:
+            conn.execute('CREATE TYPE bronze.t_pair AS (a integer, b text)')
+    w.close_all()
+
+
+def types_not_owned_by(w, owner):
+    return [r[0] for r in w.superuser.execute(
+        "SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace "
+        "WHERE n.nspname = 'bronze' AND pg_get_userbyid(t.typowner) <> %s ORDER BY 1", (owner,)
+    ).fetchall()]
+
+
+def test_the_switch_moves_enum_domain_and_composite_types(stage):
+    """Breaks caught: no `ALTER TYPE` moves (the verify alone would have to notice, and
+    nothing seeded a type, so nothing did)."""
+    w = stage
+    seed_types(w, composite=True)
+    assert {'t_mood', 't_positive', 't_pair'} <= set(types_not_owned_by(w, w.login))
+    assert w.setup() == 0
+    assert types_not_owned_by(w, w.login) == []
+    assert w.setup('--check') == 0
+
+
+def test_the_verify_looks_at_pg_type(stage, capsys, monkeypatch):
+    """Break caught: the verify query skips pg_type. A type that was not moved must fail the
+    switch, with nothing changed. (No composite type here: its pg_class row would be seen.)"""
+    w = stage
+    seed_types(w, composite=False)
+    real = dblogin._moves
+    monkeypatch.setattr(
+        dblogin, '_moves',
+        lambda conn, login: [m for m in real(conn, login) if not m.startswith('ALTER TYPE')],
+    )
+    before = w.snapshot()
+    assert w.setup() == 1
+    assert 'verify failed' in capsys.readouterr().err
+    assert w.snapshot() == before
+    assert not w.out.exists()
+    assert not w.out.with_name(w.out.name + '.tmp').exists()
+
+
+def test_the_password_file_is_published_only_after_the_commit(stage, monkeypatch):
+    """Break caught: the .env.pipeline rename happens before COMMIT. When the file appears,
+    the role must already be visible to another session (so: committed)."""
+    w = stage
+    seen = []
+    real = dblogin._publish
+
+    def watching(tmp, out):
+        seen.append(w.superuser.execute(
+            'SELECT count(*) FROM pg_roles WHERE rolname = %s', (w.login,)
+        ).fetchone()[0])
+        assert tmp.exists() and not out.exists()
+        real(tmp, out)
+
+    monkeypatch.setattr(dblogin, '_publish', watching)
+    assert w.setup() == 0
+    assert seen == [1]
+    assert w.out.exists() and not w.out.with_name(w.out.name + '.tmp').exists()
+
+
+LEAK_MARK = 'LEAKMARK' + 'x' * 35  # what token_urlsafe(32) is made to return: 43 URL-safe chars
+
+
+@pytest.mark.parametrize(
+    'scenario', ['switch', 'rotate', 'rehearse', 'verify-fails', 'smoke-fails']
+)
+def test_the_new_password_is_in_no_output_and_no_log_in_any_mode(
+    stage, capsys, caplog, monkeypatch, keep_process_state, scenario
+):
+    """Breaks caught: the password printed or logged once, in a mode the earlier leak test did
+    not run (it ran the plain switch, with capsys only). Debug logging is on (-v)."""
+    import logging
+
+    w = stage
+    monkeypatch.setattr(dblogin.secrets, 'token_urlsafe', lambda nbytes=32: LEAK_MARK)
+    caplog.set_level(logging.DEBUG)
+    expected = 0
+    if scenario == 'rotate':
+        assert w.setup() == 0
+        capsys.readouterr()
+        caplog.clear()
+    if scenario == 'verify-fails':
+        real = dblogin._moves
+        monkeypatch.setattr(
+            dblogin, '_moves',
+            lambda conn, login: [m for m in real(conn, login) if not m.startswith('ALTER ROUTINE')],
+        )
+        expected = 1
+    if scenario == 'smoke-fails':
+        monkeypatch.setattr(dblogin, 'SMOKE_SQL', (*dblogin.SMOKE_SQL, 'CREATE ROLE smoke_fails'))
+        expected = 1
+    flags = {'rotate': ['--rotate'], 'rehearse': ['--rehearse'], 'smoke-fails': ['--rehearse']}
+    w.close_all()
+    w.as_user(w.admin, ADMIN_PASSWORD)
+    code = cli.main(['-v', '--env-file', str(w.env_file), 'setup-pipeline-login',
+                     '--login', w.login, '--out', str(w.out), *flags.get(scenario, [])])
+    assert code == expected
+    captured = capsys.readouterr()
+    everything = captured.out + captured.err + caplog.text
+    assert LEAK_MARK not in everything
+    assert ADMIN_PASSWORD not in everything
+    if scenario in ('switch', 'rotate'):  # the file is the one place it goes
+        assert f'PGPASSWORD={LEAK_MARK}' in w.out.read_text(encoding='utf-8')

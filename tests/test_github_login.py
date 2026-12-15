@@ -212,3 +212,56 @@ def test_to_is_required(roles, capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main(['--env-file', str(roles['login_file']), 'set-github-login'])
     assert stopped.value.code == 2
+
+
+# ======================================================== added by the Tester (PR 6, 15 Dec)
+
+
+@pytest.mark.parametrize('state', ['active', 'disabled_inactivity', 'disabled_fork', 'unknown', ''])
+def test_only_disabled_manually_counts_as_disabled(roles, tmp_path, monkeypatch, capsys, state):
+    """Break caught: `disabled_inactivity` accepted as disabled (R3 says disabled_manually only)."""
+    gh = FakeGh(tmp_path, monkeypatch, workflow_state=state)
+    assert set_github_login(roles['login_file'], to='pipeline', repo='o/r') == 2
+    assert 'is not disabled' in capsys.readouterr().err
+    assert [c['args'][0] for c in gh.calls()] == ['api']  # looked, touched nothing
+    assert gh.variable('PGUSER') is None and gh.secret('PGPASSWORD') is None
+
+
+def test_a_read_back_that_differs_is_reported(roles, tmp_path, monkeypatch, capsys):
+    """Break caught: the read-back value is not compared. The fake accepts `variable set` and
+    keeps the old value (as GitHub would for a mixed or racing update)."""
+    gh = FakeGh(tmp_path, monkeypatch, variables={'PGUSER': 'someone-else'})
+    gh.set_state(ignore_set=True)
+    assert set_github_login(roles['login_file'], to='pipeline', repo='o/r') == 1
+    err = capsys.readouterr().err
+    assert "'someone-else'" in err and 'run this command again' in err
+
+
+@pytest.mark.parametrize('key', ['PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE'])
+def test_every_database_setting_that_differs_in_the_shell_is_a_conflict(key):
+    """Breaks caught: PGHOST (or PGDATABASE) left out of the conflict check."""
+    values = {'PGHOST': 'h', 'PGUSER': 'u', 'PGPASSWORD': 'file-secret', 'PGDATABASE': 'd'}
+    shell = dict(values, **{key: 'shell-value'})
+    found = env_conflicts(values, shell)
+    assert len(found) == 1 and key in found[0]
+    assert 'file-secret' not in ' '.join(found)
+    if key == 'PGPASSWORD':
+        assert 'shell-value' not in ' '.join(found)
+    assert env_conflicts(values, values) == []
+
+
+@pytest.mark.parametrize('key', ['PGHOST', 'PGDATABASE'])
+def test_main_exits_2_when_the_shell_has_another_server_or_database(
+    roles, tmp_path, monkeypatch, capsys, key
+):
+    """Breaks caught: the same, through cli.main: a shell on another host or database would
+    otherwise get the file's login put into GitHub for the wrong server."""
+    gh = FakeGh(tmp_path, monkeypatch)
+    for name, value in read_env_file(roles['login_file']).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv(key, 'somewhere-else')
+    argv = ['--env-file', str(roles['login_file']), 'set-github-login', '--to', 'pipeline']
+    code = cli.main(argv)
+    assert code == 2
+    assert f'your shell already has {key}=somewhere-else' in capsys.readouterr().err
+    assert gh.calls() == []

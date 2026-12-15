@@ -33,7 +33,8 @@ elif args[:2] == ['variable', 'get']:
         sys.exit(1)
     print(state['variables'][name])
 elif args[:2] == ['variable', 'set']:
-    state['variables'][args[2]] = args[args.index('--body') + 1]
+    if not state.get('ignore_set'):
+        state['variables'][args[2]] = args[args.index('--body') + 1]
 elif args[:2] == ['secret', 'set']:
     state['secrets'][args[2]] = base64.b64encode(stdin).decode()
 else:

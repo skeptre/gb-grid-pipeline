@@ -158,3 +158,40 @@ def test_budget_actual_threshold_is_a_parameter_defaulting_to_50_and_forecast_st
 def test_the_budget_rule_is_written_down_where_the_numbers_are():
     assert 'above the normal monthly bill' in BUDGET
     assert 'budgetAmount=16 actualThreshold=100' in BUDGET
+
+
+# ======================================================== added by the Tester (PR 6, 15 Dec)
+
+
+def test_the_guard_cannot_be_switched_off_by_an_edit_that_keeps_its_name():
+    """Breaks caught: `if ($false -and (Test-ReRunNeedsAsking ...))` (the function text is
+    still there, the guard never runs), and an N answer that no longer stops the script."""
+    guard = DEPLOY.index('Test-ReRunNeedsAsking -GithubUser')
+    start = DEPLOY.rindex('\n', 0, guard) + 1
+    line = DEPLOY[start:DEPLOY.index('\n', guard)].strip()
+    assert line == 'if (Test-ReRunNeedsAsking -GithubUser $githubUser -AdminUser $adminUser) {'
+    # the guard sits inside "a server already exists"
+    before = DEPLOY[:start]
+    assert before.rstrip().endswith('$githubUser = Get-GhVariable \'PGUSER\'')
+    assert re.search(r'if \(\$serverCount -gt 0\) \{\n\s+\$adminUser = Get-AdminLoginName\n\s+'
+                     r'\$githubUser = Get-GhVariable', DEPLOY[:guard + 1])
+    # a "no" (or an empty answer) ends the script before anything is deployed
+    stop = re.search(r"if \(\$go -notmatch '\^\[yY\]'\) \{\n(.*?)\n\s*\}", DEPLOY[guard:], re.S)
+    assert stop, 'the y/N answer is no longer checked'
+    assert re.search(r'^\s*exit 0\s*$', stop.group(1), re.M)
+
+
+FINDING_TEARDOWN = pytest.mark.xfail(strict=True, reason=(
+    'FINDING (teardown.ps1:60): a single-quoted string does not expand $Repo, so the owner is '
+    'shown the literal text https://github.com/$Repo/settings/secrets/actions. Builder: change '
+    'it to a double-quoted string, then remove this marker.'))
+
+
+@pytest.mark.parametrize(
+    'name', ['deploy.ps1', pytest.param('teardown.ps1', marks=FINDING_TEARDOWN)]
+)
+def test_no_single_quoted_message_contains_a_variable_that_should_expand(name):
+    text = (INFRA / name).read_text(encoding='utf-8')
+    bad = [line.strip() for line in text.splitlines()
+           if re.match(r"\s*Write-(Host|Warning)\s+'[^']*\$[A-Za-z]", line)]
+    assert bad == []
