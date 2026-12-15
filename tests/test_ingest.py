@@ -9,7 +9,7 @@ import pytest
 
 from gridpipe.config import Settings
 from gridpipe.http import make_client
-from gridpipe.ingest import get_watermark, replay, run, set_watermark
+from gridpipe.ingest import GAP_MESSAGE, get_watermark, replay, run, set_watermark
 from gridpipe.storage import LocalStore, fetched_at_from_key
 from gridpipe.timeutil import to_utc_z
 from tests.conftest import FIXTURES
@@ -421,3 +421,45 @@ def test_forecast_watermark_is_still_the_run_time(db_conn, tmp_path):
                  client=fake_api(), store=LocalStore(tmp_path / 'raw'), conn=db_conn)
     assert result.status == 'success'
     assert get_watermark(db_conn, 'carbon_regional') == NOW
+
+
+# ------------------------------------------------------------------ the gap
+
+
+def empty_api(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={'data': []})
+
+
+def test_no_new_data_for_14_days_fails_the_run(db_conn, tmp_path):
+    seeded = NOW - timedelta(days=20)
+    set_watermark(db_conn, 'freq', seeded)
+    settings = Settings(data_dir=tmp_path)
+    store = LocalStore(tmp_path / 'raw')
+    for _ in range(2):
+        result = run(settings, now=NOW, sources=['freq'], client=clock_api(empty_api),
+                     store=store, conn=db_conn)
+        assert result.status == 'failed'
+        assert result.errors == {'freq': GAP_MESSAGE}
+        assert get_watermark(db_conn, 'freq') == seeded
+
+
+def test_the_gap_clears_once_data_arrives(db_conn, tmp_path):
+    set_watermark(db_conn, 'freq', NOW - timedelta(days=20))
+    settings = Settings(data_dir=tmp_path)
+    store = LocalStore(tmp_path / 'raw')
+    first = run(settings, now=NOW, sources=['freq'], client=fake_api(), store=store, conn=db_conn)
+    assert first.errors == {'freq': GAP_MESSAGE}
+    assert db_conn.execute('SELECT count(*) FROM bronze.elexon_freq').fetchone()[0] == 241
+    assert get_watermark(db_conn, 'freq') == NOW  # the fixture is newer than the run: capped
+
+    second = run(settings, now=NOW, sources=['freq'], client=fake_api(), store=store, conn=db_conn)
+    assert second.status == 'success'
+
+
+def test_a_real_error_wins_over_the_gap_message(db_conn, tmp_path, no_waiting):
+    set_watermark(db_conn, 'freq', NOW - timedelta(days=20))
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'],
+                 client=fake_api(broken={'/bmrs/api/v1/datasets/FREQ'}),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert 'HTTP 500' in result.errors['freq']
+    assert GAP_MESSAGE not in result.errors['freq']

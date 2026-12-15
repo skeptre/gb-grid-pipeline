@@ -49,6 +49,9 @@ logger = logging.getLogger(__name__)
 # the last 7), so a brand-new deployment passes its first run without a backfill.
 FIRST_RUN_LOOKBACK = timedelta(days=9)
 MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
+GAP_MESSAGE = (
+    'no new data for 14 days: the feed may be down; if data is missing, run gridpipe backfill'
+)
 MAX_FAILURES_IN_A_ROW = 2  # then the source stops and the windows not tried are skipped
 
 
@@ -85,12 +88,13 @@ class ForcedFailure(Exception):
 def plan_windows(
     source: Source, high_water: datetime | None, now: datetime
 ) -> tuple[list[Window], bool]:
-    """The windows to fetch this run, and whether catch-up was capped (a gap)."""
+    """The windows to fetch this run, and whether the watermark is older than the cap (a gap)."""
     start = high_water - source.lookback if high_water else now - FIRST_RUN_LOOKBACK
     floor = now - MAX_CATCH_UP
-    gap = start < floor
-    if gap:
-        start = floor
+    # Only data older than the cap is lost. A look-back that reaches past it
+    # is just cut: everything since the watermark is still fetched.
+    gap = high_water is not None and high_water < floor
+    start = max(start, floor)
     end = now + source.horizon
     return split_window(Window(start, end), source.max_chunk), gap
 
@@ -273,11 +277,7 @@ def run(
         high_water = get_watermark(conn, name)
         windows, gap = plan_windows(source, high_water, now)
         if gap:
-            logger.warning(
-                '%s: last loaded %s, more than %s ago. Loading only the last %s; '
-                'run `gridpipe backfill` for the rest.',
-                name, high_water, MAX_CATCH_UP, MAX_CATCH_UP,
-            )
+            logger.warning('%s: last loaded %s. %s', name, high_water, GAP_MESSAGE)
         try:
             source_result = ingest_windows(
                 conn, client, store, settings, source, result.run_id, windows
@@ -295,6 +295,9 @@ def run(
                     progress = min(source_result.newest, now) if source_result.newest else None
                 if progress is not None:
                     set_watermark(conn, name, progress)
+                if gap:
+                    # Only when nothing else went wrong: a real error is reported first.
+                    source_result.error = GAP_MESSAGE
         source_result.gap = gap
         _add(result, source_result)
 

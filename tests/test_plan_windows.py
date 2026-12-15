@@ -41,6 +41,12 @@ def test_long_outage_is_capped_at_14_days_and_flagged():
     assert gap is True
 
 
+def test_a_7_to_14_day_outage_is_not_a_gap():
+    windows, gap = plan_windows(SOURCES['fuelhh'], NOW - timedelta(days=10), NOW)
+    assert windows[0].start == NOW - timedelta(days=14)  # the look-back is capped, not a gap
+    assert gap is False
+
+
 def test_carbon_asks_96_hours_ahead():
     windows, _ = plan_windows(SOURCES['carbon_regional'], NOW - timedelta(hours=1), NOW)
     assert windows[-1].end == NOW + timedelta(hours=96)
