@@ -149,25 +149,40 @@ def _source(cur, name: str, table: str, time_column: str, key: tuple[str, ...]) 
 
 
 def _dbt(cur) -> dict | None:
+    """The newest dbt invocation: test counts, and which models could not be built.
+
+    Test counts (passed, warned, failed, errored, skipped, not_passing) and the pass
+    rate cover tests and unit tests only. Models, seeds and snapshots are counted
+    separately, so a model that did not build cannot hide inside a test count.
+    """
     cur.execute(
         """
         WITH latest AS (
             SELECT invocation_id, ran_at FROM ops.dbt_test_results
             ORDER BY ran_at DESC LIMIT 1
+        ),
+        tests AS (
+            SELECT r.* FROM ops.dbt_test_results AS r JOIN latest USING (invocation_id)
+            WHERE r.resource_type IN ('test', 'unit_test')
+        ),
+        models AS (
+            SELECT r.* FROM ops.dbt_test_results AS r JOIN latest USING (invocation_id)
+            WHERE r.resource_type IN ('model', 'seed', 'snapshot')
         )
         SELECT
-            max(r.ran_at) AS ran_at,
-            count(*) FILTER (WHERE r.status = 'pass') AS passed,
-            count(*) FILTER (WHERE r.status = 'warn') AS warned,
-            count(*) FILTER (WHERE r.status = 'fail') AS failed,
-            count(*) FILTER (WHERE r.status IN ('error', 'runtime error')) AS errored,
-            coalesce(
-                array_agg(r.unique_id ORDER BY r.unique_id)
-                    FILTER (WHERE r.status NOT IN ('pass', 'skipped')),
-                '{}'
-            ) AS not_passing
-        FROM ops.dbt_test_results AS r
-        JOIN latest USING (invocation_id)
+            (SELECT ran_at FROM latest) AS ran_at,
+            (SELECT count(*) FROM tests WHERE status = 'pass') AS passed,
+            (SELECT count(*) FROM tests WHERE status = 'warn') AS warned,
+            (SELECT count(*) FROM tests WHERE status = 'fail') AS failed,
+            (SELECT count(*) FROM tests WHERE status IN ('error', 'runtime error')) AS errored,
+            (SELECT count(*) FROM tests WHERE status = 'skipped') AS skipped,
+            (SELECT coalesce(array_agg(unique_id ORDER BY unique_id), '{}') FROM tests
+              WHERE status NOT IN ('pass', 'skipped')) AS not_passing,
+            (SELECT count(*) FROM models
+              WHERE status IN ('error', 'runtime error')) AS models_errored,
+            (SELECT coalesce(array_agg(unique_id ORDER BY unique_id), '{}') FROM models
+              WHERE status IN ('error', 'runtime error')) AS models_failed,
+            (SELECT count(*) FROM models WHERE status = 'skipped') AS models_skipped
         """
     )
     latest = cur.fetchone()
@@ -180,11 +195,13 @@ def _dbt(cur) -> dict | None:
                AS pass_rate_7d
         FROM ops.dbt_test_results
         WHERE ran_at > now() - interval '7 days'
+          AND resource_type IN ('test', 'unit_test')
         """
     )
     result = _clean({**latest, **cur.fetchone()})
-    # Show test names without the project prefix.
+    # Show names without the project prefix.
     result['not_passing'] = [name.split('.', 2)[-1] for name in latest['not_passing']]
+    result['models_failed'] = [name.split('.', 2)[-1] for name in latest['models_failed']]
     return result
 
 

@@ -30,14 +30,55 @@ def run_results(tmp_path, invocation='inv-1', statuses=('pass', 'pass', 'fail'))
     return path
 
 
-def test_record_dbt_results_keeps_tests_only_and_once(db_conn, tmp_path):
+def write_results(tmp_path, results, invocation='inv-m'):
+    path = tmp_path / f'{invocation}.json'
+    path.write_text(json.dumps({
+        'metadata': {'invocation_id': invocation, 'generated_at': '2026-12-09T19:04:00.5Z'},
+        'results': results,
+    }))
+    return path
+
+
+def test_record_dbt_results_keeps_tests_and_models_once(db_conn, tmp_path):
     path = run_results(tmp_path)
-    assert record_dbt_results(db_conn, path) == 4  # 3 data tests + 1 unit test, no model
+    assert record_dbt_results(db_conn, path) == 5  # 3 data tests, 1 unit test, 1 model
     assert record_dbt_results(db_conn, path) == 0  # same invocation again: nothing new
     kinds = dict(db_conn.execute(
         'SELECT resource_type, count(*) FROM ops.dbt_test_results GROUP BY 1'
     ).fetchall())
-    assert kinds == {'test': 3, 'unit_test': 1}
+    assert kinds == {'test': 3, 'unit_test': 1, 'model': 1}
+
+
+def test_a_model_error_reaches_the_status(db_conn, tmp_path):
+    record_dbt_results(db_conn, write_results(tmp_path, [
+        {'unique_id': 'model.gb_grid.silver_demand', 'status': 'error', 'execution_time': 0.2,
+         'message': 'Database Error'},
+        {'unique_id': 'model.gb_grid.silver_freq', 'status': 'success', 'execution_time': 0.2},
+        {'unique_id': 'model.gb_grid.gold_x', 'status': 'skipped', 'execution_time': 0},
+        {'unique_id': 'test.gb_grid.not_null_silver_demand_id', 'status': 'skipped'},
+        {'unique_id': 'test.gb_grid.unique_silver_demand_id', 'status': 'skipped'},
+        {'unique_id': 'test.gb_grid.ok_test', 'status': 'pass', 'failures': 0},
+    ]))
+
+    dbt = build_status(db_conn, now=NOW)['dbt']
+
+    assert dbt['models_errored'] == 1
+    assert dbt['models_failed'] == ['silver_demand']
+    assert dbt['models_skipped'] == 1
+    assert dbt['skipped'] == 2
+    assert (dbt['passed'], dbt['failed'], dbt['errored']) == (1, 0, 0)  # tests only
+    assert dbt['not_passing'] == []
+
+
+def test_pass_rate_counts_tests_only(db_conn, tmp_path):
+    record_dbt_results(db_conn, write_results(tmp_path, [
+        {'unique_id': 'test.gb_grid.a', 'status': 'pass', 'failures': 0},
+        {'unique_id': 'test.gb_grid.b', 'status': 'fail', 'failures': 1},
+        {'unique_id': 'model.gb_grid.m1', 'status': 'success'},
+        {'unique_id': 'model.gb_grid.m2', 'status': 'success'},
+        {'unique_id': 'seed.gb_grid.s1', 'status': 'success'},
+    ]))
+    assert build_status(db_conn, now=NOW)['dbt']['pass_rate_7d'] == 50.0
 
 
 def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
