@@ -1,3 +1,4 @@
+import json
 import logging
 import signal
 import subprocess
@@ -5,10 +6,12 @@ import sys
 from contextlib import nullcontext
 from datetime import date
 
+import psycopg
 import pytest
 
-from gridpipe import cli
+from gridpipe import cli, export
 from gridpipe.ingest import RunResult
+from tests.helpers import create_empty_gold
 
 CHILD = """
 import sys, time
@@ -111,6 +114,7 @@ def test_status_command_prints_the_database_size(monkeypatch, capsys, tmp_path, 
     monkeypatch.setattr('gridpipe.db.check_pipeline_login', lambda conn: None)  # no database here
     monkeypatch.setattr('gridpipe.status.build_status', lambda conn: page)
     monkeypatch.setattr('gridpipe.status.write_site', lambda out, status: written.append(out))
+    monkeypatch.setattr('gridpipe.export.build_export', lambda conn, now: {})
 
     assert cli.main(['status', '--out', str(tmp_path / 'site')]) == 0
 
@@ -118,3 +122,99 @@ def test_status_command_prints_the_database_size(monkeypatch, capsys, tmp_path, 
     assert 'status page written to' in output and '(last run: success)' in output
     assert 'database 5.0 MB; largest: bronze.elexon_freq 3.0 MB' in output
     assert written == [tmp_path / 'site']
+
+
+# ------------------------------------------------- the dashboard export inside `status`
+
+
+@pytest.fixture
+def status_run(db_conn, monkeypatch, tmp_path, keep_process_state):
+    """Run `gridpipe status --out` against the test database; returns (exit code, out folder)."""
+    monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(db_conn))
+    out = tmp_path / 'site'
+
+    def run():
+        return cli.main(['status', '--out', str(out)]), out
+
+    return run
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def assert_page_written_with_warning(out, category, caplog):
+    page = read_json(out / 'status.json')
+    assert (out / 'index.html').exists()
+    assert page['dashboard_export'] == {'ok': False, 'category': category}
+    assert page['verdict']['state'] in ('warn', 'fail')
+    assert f'Dashboard data was not updated ({category}).' in page['verdict']['details']
+    assert sorted(p.name for p in (out / 'data').iterdir()) == ['meta.json']
+    assert read_json(out / 'data' / 'meta.json')['export_error'] == category
+    # The traceback and the category are in the CI log.
+    assert any(f'({category})' in r.getMessage() and r.exc_info for r in caplog.records)
+
+
+@pytest.mark.parametrize(('error', 'category'), [
+    (KeyError('column'), 'other'),
+    (TypeError('bad value'), 'other'),
+    (psycopg.OperationalError('connection lost'), 'database'),
+    (OSError('disk full'), 'io'),
+])
+def test_an_export_error_never_stops_the_status_page(
+    status_run, monkeypatch, caplog, capsys, error, category
+):
+    def broken(conn, now):
+        raise error
+
+    monkeypatch.setattr('gridpipe.export.build_export', broken)
+
+    code, out = status_run()
+
+    assert code == 0
+    assert_page_written_with_warning(out, category, caplog)
+    assert f'::warning::Dashboard data was not updated ({category})' in capsys.readouterr().out
+
+
+def test_a_failed_file_write_is_an_io_error(status_run, monkeypatch, caplog):
+    real = export.write_files
+
+    def write(data_dir, files):
+        if 'daily_summary.json' in files:
+            raise OSError('read-only file system')
+        real(data_dir, files)  # the error meta.json goes through the same function
+
+    monkeypatch.setattr('gridpipe.export.write_files', write)
+
+    code, out = status_run()
+
+    assert code == 0
+    assert_page_written_with_warning(out, 'io', caplog)
+
+
+def test_a_slow_export_query_becomes_a_timeout(status_run, db_conn, monkeypatch, caplog):
+    create_empty_gold(db_conn)
+    monkeypatch.setattr('gridpipe.export.STATEMENT_TIMEOUT', '100ms')
+    monkeypatch.setitem(
+        export.QUERIES, 'daily_summary', 'SELECT pg_sleep(5) WHERE %(first_day)s IS NOT NULL')
+
+    code, out = status_run()
+
+    assert code == 0
+    assert_page_written_with_warning(out, 'timeout', caplog)
+
+
+def test_a_working_export_writes_the_data_next_to_the_page(status_run, db_conn, capsys):
+    create_empty_gold(db_conn)
+
+    code, out = status_run()
+
+    assert code == 0
+    page = read_json(out / 'status.json')
+    assert 'dashboard_export' not in page
+    assert not any('Dashboard data' in line for line in page['verdict']['details'])
+    assert sorted(p.name for p in (out / 'data').iterdir()) == [
+        'carbon_regional_daily.json', 'daily_summary.json', 'frequency_halfhourly_90d.json',
+        'halfhourly_90d.json', 'meta.json', 'wind_forecast_error_daily.json']
+    assert read_json(out / 'data' / 'meta.json')['export_error'] is None
+    assert 'dashboard data written (6 files)' in capsys.readouterr().out
