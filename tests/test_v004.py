@@ -13,7 +13,12 @@ from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES
 from gridpipe.timeutil import period_start_utc, to_utc_z
 from tests.conftest import REPO_ROOT, fixture_json
-from tests.test_migrations import OLD_BRONZE_CONSTRAINTS, UNDO_V004, _unique_constraints
+from tests.test_migrations import (
+    OLD_BRONZE_CONSTRAINTS,
+    UNDO_V004,
+    _unique_constraints,
+    migrations_up_to,
+)
 
 V004 = MIGRATIONS_DIR / 'V004__bronze_fetched_at.sql'
 CREATED = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
@@ -79,9 +84,7 @@ def fetched_at_columns(conn) -> int:
 
 def old_schema(conn, tmp_path):
     """V001-V003 applied from a copy of the migrations. Returns that folder."""
-    folder = tmp_path / 'migrations'
-    shutil.copytree(MIGRATIONS_DIR, folder)
-    (folder / V004.name).unlink()
+    folder = migrations_up_to(tmp_path, 3)
     assert apply_migrations(conn, folder) == [1, 2, 3]
     return folder
 
@@ -91,6 +94,14 @@ def run_psql(path):
     return subprocess.run(
         ['psql', '-X', '-q', '-f', str(path)], capture_output=True, text=True, check=False
     )
+
+
+@pytest.fixture
+def db_conn(clean_db, tmp_path):
+    """The schema as it was when V004 was the newest migration. (V005 has its own tests;
+    the undo script for V004 refuses while V005 is applied.)"""
+    apply_migrations(clean_db, migrations_up_to(tmp_path, 4))
+    return clean_db
 
 
 @pytest.fixture(autouse=True)
@@ -291,7 +302,7 @@ def test_undo_with_plain_psql_that_fails_part_way_changes_nothing(db_conn):
     assert _unique_constraints(db_conn)['bronze.elexon_fuelhh'] == {'elexon_fuelhh_version_key'}
 
 
-def test_undo_with_plain_psql_works_and_can_be_followed_by_a_second_cycle(db_conn):
+def test_undo_with_plain_psql_works_and_can_be_followed_by_a_second_cycle(db_conn, tmp_path):
     batch = new_batch(db_conn)
     for hour in range(3):
         add_row(db_conn, 'elexon_fuelhh', batch, 1, 1, BASE + timedelta(hours=hour))
@@ -302,7 +313,7 @@ def test_undo_with_plain_psql_works_and_can_be_followed_by_a_second_cycle(db_con
     assert count_rows(db_conn, 'elexon_fuelhh') == 1
 
     # Apply V004 again, load with the new code, and undo a second time.
-    assert apply_migrations(db_conn) == [4]
+    assert apply_migrations(db_conn, migrations_up_to(tmp_path, 4)) == [4]
     payload = fixture_json('fuelhh_2026-12-09.json')
     record = next(r for r in payload['data'] if r['fuelType'] == 'WIND')
     fuelhh = SOURCES['fuelhh']
