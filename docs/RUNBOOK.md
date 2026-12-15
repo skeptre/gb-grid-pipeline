@@ -78,7 +78,24 @@ response. Download one response, compare it with the recorded sample in
 | --- | --- | --- |
 | Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed |
 | Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again (safe to repeat) |
+| Open the database firewall | `not a public IPv4 address` | The IP lookup (ipify) gave a bad reply. Re-run the workflow |
 | Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
+
+## "Close the database firewall" is red
+
+The step asks Azure again and again (about 10 minutes at most) until the
+rule is gone. Red means the rule may still be open, so check it now:
+
+```powershell
+az rest --method get --url "https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/rg-gb-grid/providers/Microsoft.DBforPostgreSQL/flexibleServers/<server>/firewallRules?api-version=2024-08-01" --query "value[].name" -o tsv
+```
+
+Delete every rule that starts with `gha-` (the same URL with
+`/<rule name>` added, and `--method delete`). If you do not, the next run's
+clean-up step removes them before it opens its own rule.
+
+A run that is cancelled or that hits its time limit also opens (or comments
+on) the failure issue, not only a run that fails.
 
 ## Data test failed ("Build and test the models" is red)
 
@@ -327,8 +344,9 @@ FROM ops.pipeline_runs ORDER BY run_id DESC LIMIT 5;
 If an old row stays `running` after the job has ended, the process was killed
 without a chance to write (for example a runner crash). Nothing is lost: the
 next run starts fresh. In GitHub Actions a cancel reaches Python only when the
-step runs `exec uv run gridpipe ...` and the workflow has been updated to do
-that (planned in PR 2b). Until then a cancelled job can leave a `running` row.
+step runs `exec uv run gridpipe ...`; the workflow does that for "Load new
+data" and "Backfill past days". A job that is killed hard (a runner crash) can
+still leave a `running` row.
 
 ## The status page says "No update for N hours"
 
@@ -359,3 +377,15 @@ To get an email when runs stop altogether, set the secret
 
 Actions → Pipeline → Run workflow → tick `force_failure`. The run is
 recorded as failed, an issue opens, and the next normal run closes it.
+
+To test a cancel: start a normal run, and press "Cancel workflow" while "Load
+new data" is running. Check three things:
+
+1. The "Sign in to Azure again" and "Close the database firewall" steps still
+   run (cancelling does not skip them).
+2. The failure issue opens or gets a comment.
+3. `ops.pipeline_runs` shows that run as `failed` with `interrupted` in its
+   error. If it stays `running`, the signal did not reach Python.
+
+Close the issue by hand afterwards if you do not want to wait for the next
+good run.

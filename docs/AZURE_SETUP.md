@@ -8,7 +8,7 @@ flowchart TD
     A["1. Install the Azure CLI and GitHub CLI"] --> B["2. az login + gh auth login"]
     B --> C["3. Pre-flight checks<br/>(creates nothing)"]
     C --> D["4. .\infra\deploy.ps1"]
-    D --> E["5. Merge up to phase 3,<br/>run the workflow once"]
+    D --> E["5. Merge to master,<br/>run the workflow once"]
     E --> F["Hourly at minute 17"]
 
     D -.creates.-> R1["Resource group<br/>rg-gb-grid"]
@@ -114,7 +114,7 @@ If `gh` is not signed in, the script prints these so you can add them at
 
 The hourly workflow (`.github/workflows/pipeline.yml`) only runs from
 `master`: a schedule exists only once its file is on the main branch, and
-the Azure sign-in trusts `master` only. So merge up to phase 3 first.
+the Azure sign-in trusts `master` only. So merge to master first.
 Until the `AZURE_STORAGE_ACCOUNT` variable exists the job skips itself, so
 merging before you deploy does not produce failed runs.
 
