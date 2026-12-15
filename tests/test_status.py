@@ -7,7 +7,16 @@ import yaml
 from gridpipe.config import Settings
 from gridpipe.dbt_results import record_dbt_results
 from gridpipe.ingest import replay
-from gridpipe.status import FRESHNESS_HOURS, SOURCES, build_status, freshness, write_site
+from gridpipe.status import (
+    FRESHNESS_HOURS,
+    SOURCE_LABELS,
+    SOURCES,
+    build_status,
+    freshness,
+    problems,
+    verdict,
+    write_site,
+)
 from tests.conftest import FIXTURES, REPO_ROOT
 
 NOW = datetime(2026, 12, 9, 19, 5, tzinfo=UTC)
@@ -92,7 +101,9 @@ def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
     db_conn.execute(
         'INSERT INTO ops.pipeline_runs '
         '(trigger, status, finished_at, rows_inserted, error_message) '
-        "VALUES ('schedule', 'failed', now(), 5, 'could not reach db.example.test')"
+        "VALUES ('schedule', 'failed', now(), 5, "
+        "'fuelhh [database]: OperationalError: could not reach db.example.test; "
+        "freq [api_error]: FetchError: https://data.example.test/FREQ failed')"
     )
     record_dbt_results(db_conn, run_results(tmp_path))
     monkeypatch.setenv('PGHOST', 'db.example.test')
@@ -101,8 +112,15 @@ def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
 
     assert status['generated_at'] == '2026-12-09T19:05:00Z'
     assert status['last_run']['status'] == 'failed'
-    # The server name never reaches the public page.
-    assert 'db.example.test' not in status['last_run']['error_message']
+    # Only the failed part and a fixed category are published, never the error text.
+    assert 'error_message' not in status['last_run']
+    assert status['last_run']['problems'] == [
+        {'part': 'fuelhh', 'category': 'database'},
+        {'part': 'freq', 'category': 'api_error'},
+    ]
+    published = json.dumps(status)
+    for private in ('db.example.test', 'OperationalError', 'FetchError', 'could not reach'):
+        assert private not in published
     assert [r['trigger'] for r in status['recent_runs']] == ['schedule']  # replay runs left out
     fuel = next(s for s in status['sources'] if s['name'] == 'fuelhh')
     assert fuel['rows_24h'] == 960 and fuel['revised_7d'] == 0
@@ -142,11 +160,14 @@ def test_a_run_that_has_not_finished_is_reported(db_conn, tmp_path):
     )
     status = build_status(db_conn, now=NOW)
     assert status['last_run']['status'] == 'running'
-
-    write_site(tmp_path / 'site', status)
-    page = (tmp_path / 'site' / 'index.html').read_text(encoding='utf-8')
-    assert page.count("run.status === 'running'") == 1
-    assert 'The last run has not finished.' in page
+    assert status['verdict'] == {
+        'state': 'fail',
+        'heading': 'The last run has not finished.',
+        'details': [
+            'It may have been cancelled or lost its connection. '
+            'The next hourly run starts fresh.'
+        ],
+    }
 
 
 def test_quarantine_counts_distinct_records_seen_in_24h(db_conn):
@@ -248,3 +269,159 @@ def test_build_status_marks_each_source(db_conn, tmp_path):
     assert (windfor['warn_after_hours'], windfor['error_after_hours']) == (6, 12)
     assert sources['fuelhh']['label'] == 'Generation by fuel type'
     assert sources['fuelhh']['about'] == 'Elexon FUELHH'
+
+
+# ----------------------------------------------------------- problems and verdict
+
+
+@pytest.mark.parametrize(
+    ('message', 'expected'),
+    [
+        ('fuelhh [api_error]: FetchError: HTTP 500',
+         [('fuelhh', 'api_error')]),
+        ('fuelhh [api_error]: 2 of 4 windows failed; first: FetchError: x; '
+         'carbon_regional [database]: OperationalError: y',
+         [('fuelhh', 'api_error'), ('carbon_regional', 'database')]),
+        ('evil [api_error]: x; fuelhh [nonsense]: y; freq [storage]: z; freq [storage]: again',
+         [('freq', 'storage')]),
+        ('could not reach db.example.test', [('run', 'other')]),   # a row from before V005
+        ('evil [api_error]: x', [('run', 'other')]),               # nothing known in it
+        (None, []),
+    ],
+)
+def test_problems(message, expected):
+    assert problems(message) == [{'part': p, 'category': c} for p, c in expected]
+
+
+LABELS = {name: label for name, (label, _) in SOURCE_LABELS.items()}
+
+
+def make_status(**changes):
+    """A healthy status. Every rule of the verdict starts from this."""
+    status = {
+        'generated_at': '2026-12-09T19:05:00Z',
+        'last_run': {'status': 'success', 'started_at': '2026-12-09T19:00:00Z', 'problems': []},
+        'sources': [
+            {'name': name, 'label': LABELS[name], 'freshness': 'fresh',
+             'last_new_rows_at': '2026-12-09T19:01:00Z',
+             'warn_after_hours': FRESHNESS_HOURS[name][0],
+             'error_after_hours': FRESHNESS_HOURS[name][1]}
+            for name in SOURCES
+        ],
+        'dbt': {'ran_at': '2026-12-09T19:04:00Z', 'passed': 40, 'warned': 0, 'failed': 0,
+                'errored': 0, 'skipped': 0, 'models_errored': 0, 'models_failed': [],
+                'models_skipped': 0},
+    }
+    status.update(changes)
+    return status
+
+
+def with_source(name, **changes):
+    status = make_status()
+    next(s for s in status['sources'] if s['name'] == name).update(changes)
+    return status
+
+
+def with_run(**changes):
+    status = make_status()
+    status['last_run'].update(changes)
+    return status
+
+
+def with_dbt(**changes):
+    status = make_status()
+    status['dbt'].update(changes)
+    return status
+
+
+def both(first, second):
+    """Two faults at once: later keys win, sources and dbt are merged."""
+    merged = make_status()
+    for status in (first, second):
+        for key in ('sources', 'dbt'):
+            if status[key] != make_status()[key]:
+                merged[key] = status[key]
+        if status['last_run'] != make_status()['last_run']:
+            merged['last_run'] = status['last_run']
+    return merged
+
+
+STALE_FREQ = with_source('freq', freshness='stale')
+TESTS_FAIL = with_dbt(failed=1)
+FAILED_RUN = with_run(
+    status='failed', problems=[{'part': 'carbon_regional', 'category': 'api_error'}]
+)
+DEMAND_STALE = 'Demand outturn: no new rows for more than 6 hours.'
+
+VERDICTS = [
+    ('1 no run yet', make_status(last_run=None),
+     'warn', 'No runs recorded yet.', []),
+    ('2 still running', with_run(status='running'),
+     'fail', 'The last run has not finished.',
+     ['It may have been cancelled or lost its connection. The next hourly run starts fresh.']),
+    ('3 failed run, one problem', FAILED_RUN,
+     'fail', 'The last run failed.',
+     ['Regional carbon intensity: the data service did not answer, or answered with an error.']),
+    ('3 failed run, run-level and forced',
+     with_run(status='failed', problems=[{'part': 'run', 'category': 'interrupted'},
+                                         {'part': 'forced', 'category': 'other'}]),
+     'fail', 'The last run failed.',
+     ['The run: the run was stopped before it finished.',
+      'This failure was made on purpose, to test the alert.']),
+    ('4 stale source', with_source('demand', freshness='stale'),
+     'fail', 'Some data has stopped arriving.', [DEMAND_STALE]),
+    ('4 source without rows', with_source('freq', freshness='stale', last_new_rows_at=None),
+     'fail', 'Some data has stopped arriving.', ['Grid frequency: no rows loaded yet.']),
+    ('5 one model not built', with_dbt(models_errored=1, models_failed=['silver_demand']),
+     'fail', 'Data loaded, but 1 model could not be built.',
+     ['Not built: silver_demand. Tests that depend on them did not run.']),
+    ('5 two models not built', with_dbt(models_errored=2, models_failed=['a', 'b']),
+     'fail', 'Data loaded, but 2 models could not be built.',
+     ['Not built: a, b. Tests that depend on them did not run.']),
+    ('6 one test failed', with_dbt(failed=1),
+     'fail', 'Data loaded, but 1 data test failed.', []),
+    ('6 tests failed and errored', with_dbt(failed=2, errored=1),
+     'fail', 'Data loaded, but 3 data tests failed.', []),
+    ('7 no dbt results', make_status(dbt=None),
+     'warn', 'Data loaded, but the data models were not rebuilt after the last run.',
+     ['No data test results are recorded yet.']),
+    ('7 dbt older than the run', with_dbt(ran_at='2026-12-09T18:04:00Z'),
+     'warn', 'Data loaded, but the data models were not rebuilt after the last run.',
+     ['The data test results below are from an earlier run.']),
+    ('8 late source', with_source('windfor', freshness='late'),
+     'warn', 'Running, but some data is late.',
+     ['Wind forecasts: no new rows for more than 6 hours (an alert after 12).']),
+    ('9 one warning', with_dbt(warned=1),
+     'warn', 'Running, with 1 data test warning.', []),
+    ('9 two warnings', with_dbt(warned=2),
+     'warn', 'Running, with 2 data test warnings.', []),
+    ('10 all well', make_status(),
+     'ok', 'Running normally. The data is up to date.', []),
+    # The first rule that matches wins.
+    ('order: failed run beats stale', both(FAILED_RUN, STALE_FREQ),
+     'fail', 'The last run failed.', None),
+    ('order: stale beats failed tests', both(STALE_FREQ, TESTS_FAIL),
+     'fail', 'Some data has stopped arriving.', None),
+    ('order: model error beats failed test',
+     with_dbt(failed=1, models_errored=1, models_failed=['m']),
+     'fail', 'Data loaded, but 1 model could not be built.', None),
+    ('order: late beats warnings',
+     both(with_source('freq', freshness='late'), with_dbt(warned=3)),
+     'warn', 'Running, but some data is late.', None),
+    ('order: failed tests beat old dbt', with_dbt(failed=1, ran_at='2026-12-09T18:04:00Z'),
+     'fail', 'Data loaded, but 1 data test failed.', None),
+    ('order: old dbt beats late', both(with_dbt(ran_at='2026-12-09T18:04:00Z'),
+                                     with_source('freq', freshness='late')),
+     'warn', 'Data loaded, but the data models were not rebuilt after the last run.', None),
+]
+
+
+@pytest.mark.parametrize(
+    ('status', 'state', 'heading', 'details'),
+    [pytest.param(*case[1:], id=case[0]) for case in VERDICTS],
+)
+def test_verdict(status, state, heading, details):
+    result = verdict(status)
+    assert (result['state'], result['heading']) == (state, heading)
+    if details is not None:
+        assert result['details'] == details

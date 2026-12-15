@@ -1,12 +1,17 @@
 """Build the public status page data (status.json) from the ops tables.
 
 The page is public, so this only publishes counts, times and test names.
-No raw records, no quarantined data, no server names.
+No raw records, no quarantined data, no server names, no error text: a failed
+run shows only which part failed and a fixed category (gridpipe.errors).
+
+The headline ("verdict") is decided here, in Python, so every rule has a test.
+The page only adds one rule that needs the reader's clock: the page itself is
+older than 2 hours.
 """
 from __future__ import annotations
 
 import json
-import os
+import re
 import shutil
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -17,7 +22,8 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
 
-from gridpipe.timeutil import LONDON, periods_in_day
+from gridpipe.errors import CATEGORIES, SENTENCES
+from gridpipe.timeutil import LONDON, parse_utc, periods_in_day
 
 PAGE = Path(__file__).parent / 'status_page' / 'index.html'
 RECENT_RUNS = 48
@@ -115,12 +121,26 @@ def _clean(record: dict | None) -> dict | None:
     return {key: _json_value(value) for key, value in record.items()}
 
 
-def _hide_server(text: str | None) -> str | None:
-    """Error messages can name the database server. Keep that off a public page."""
-    host = os.environ.get('PGHOST')
-    if text and host:
-        text = text.replace(host, '<database>')
-    return text
+# `<part> [<category>]: ` at the start of each part of a run's error_message.
+_PROBLEM_TAG = re.compile(r'(?:^|; )([a-z_]+) \[([a-z_]+)\]: ')
+_PARTS = (*SOURCES, 'run', 'forced')
+
+
+def problems(error_message: str | None) -> list[dict]:
+    """Which parts of a run failed, and why, from the run's error_message.
+
+    Only known parts and known categories come out, in order and without repeats,
+    so no error text can reach the public page. A message without tags (a row from
+    before the tags existed) is `run` / `other`.
+    """
+    if not error_message:
+        return []
+    found: list[dict] = []
+    for part, category in _PROBLEM_TAG.findall(error_message):
+        item = {'part': part, 'category': category}
+        if part in _PARTS and category in CATEGORIES and item not in found:
+            found.append(item)
+    return found or [{'part': 'run', 'category': 'other'}]
 
 
 def _last_run(cur) -> dict | None:
@@ -137,7 +157,7 @@ def _last_run(cur) -> dict | None:
     )
     run = cur.fetchone()
     if run:
-        run['error_message'] = _hide_server(run['error_message'])
+        run['problems'] = problems(run.pop('error_message'))
     return _clean(run)
 
 
@@ -319,6 +339,76 @@ def _right_now(conn: psycopg.Connection) -> dict | None:
         return None  # dbt has not built gold yet
 
 
+def _plural(count: int, noun: str) -> str:
+    return f'{count} {noun}' if count == 1 else f'{count} {noun}s'
+
+
+def _problem_line(problem: dict) -> str:
+    part = problem['part']
+    if part == 'forced':
+        return 'This failure was made on purpose, to test the alert.'
+    label = 'The run' if part == 'run' else SOURCE_LABELS[part][0]
+    return f'{label}: {SENTENCES[problem["category"]]}.'
+
+
+def verdict(status: dict) -> dict:
+    """The headline of the page: {'state': 'ok'|'warn'|'fail', 'heading', 'details'}.
+
+    The first rule that matches wins. (The page adds one more rule on top: if the
+    page itself is older than 2 hours, it says so. That needs the reader's clock.)
+    """
+    run = status['last_run']
+    dbt = status['dbt']
+    sources = status['sources']
+
+    def result(state: str, heading: str, *details: str) -> dict:
+        return {'state': state, 'heading': heading, 'details': list(details)}
+
+    if not run:
+        return result('warn', 'No runs recorded yet.')
+    if run['status'] == 'running':
+        return result(
+            'fail', 'The last run has not finished.',
+            'It may have been cancelled or lost its connection. '
+            'The next hourly run starts fresh.',
+        )
+    if run['status'] == 'failed':
+        return result('fail', 'The last run failed.', *map(_problem_line, run['problems']))
+    stale = [s for s in sources if s['freshness'] == 'stale']
+    if stale:
+        return result('fail', 'Some data has stopped arriving.', *(
+            f'{s["label"]}: no rows loaded yet.' if s['last_new_rows_at'] is None
+            else f'{s["label"]}: no new rows for more than {s["error_after_hours"]} hours.'
+            for s in stale
+        ))
+    if dbt and dbt['models_errored']:
+        return result(
+            'fail', f'Data loaded, but {_plural(dbt["models_errored"], "model")} '
+            'could not be built.',
+            f'Not built: {", ".join(dbt["models_failed"])}. '
+            'Tests that depend on them did not run.',
+        )
+    if dbt and dbt['failed'] + dbt['errored']:
+        broken = dbt['failed'] + dbt['errored']
+        return result('fail', f'Data loaded, but {_plural(broken, "data test")} failed.')
+    if dbt is None or parse_utc(dbt['ran_at']) < parse_utc(run['started_at']):
+        return result(
+            'warn', 'Data loaded, but the data models were not rebuilt after the last run.',
+            'No data test results are recorded yet.' if dbt is None
+            else 'The data test results below are from an earlier run.',
+        )
+    late = [s for s in sources if s['freshness'] == 'late']
+    if late:
+        return result('warn', 'Running, but some data is late.', *(
+            f'{s["label"]}: no new rows for more than {s["warn_after_hours"]} hours '
+            f'(an alert after {s["error_after_hours"]}).'
+            for s in late
+        ))
+    if dbt['warned']:
+        return result('warn', f'Running, with {_plural(dbt["warned"], "data test warning")}.')
+    return result('ok', 'Running normally. The data is up to date.')
+
+
 def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
     with conn.cursor(row_factory=dict_row) as cur:
@@ -327,7 +417,7 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
         sources = [_source(cur, now, name, *details) for name, details in SOURCES.items()]
         dbt = _dbt(cur)
         quarantine = _quarantine(cur)
-    return {
+    status = {
         'generated_at': _json_value(now),
         'last_run': last_run,
         'recent_runs': recent,
@@ -339,6 +429,8 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
         'repository': 'https://github.com/skeptre/gb-grid-pipeline',
         'attribution': attribution(now.year),
     }
+    status['verdict'] = verdict(status)
+    return status
 
 
 def write_site(out_dir: Path, status: dict) -> None:
