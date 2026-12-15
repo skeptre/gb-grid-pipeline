@@ -71,6 +71,7 @@ def test_main_runs_the_backfill(monkeypatch, capsys, keep_process_state):
     logging.getLogger().setLevel(logging.INFO)
     logging.getLogger('azure').setLevel(logging.NOTSET)
     monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(object()))
+    monkeypatch.setattr('gridpipe.db.check_pipeline_login', lambda conn: None)  # no database here
     monkeypatch.setattr('gridpipe.ingest.backfill', fake_backfill)
     code = cli.main(
         ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'fuelhh,freq']
@@ -107,6 +108,7 @@ def test_status_command_prints_the_database_size(monkeypatch, capsys, tmp_path, 
     }
     written = []
     monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(object()))
+    monkeypatch.setattr('gridpipe.db.check_pipeline_login', lambda conn: None)  # no database here
     monkeypatch.setattr('gridpipe.status.build_status', lambda conn: page)
     monkeypatch.setattr('gridpipe.status.write_site', lambda out, status: written.append(out))
 

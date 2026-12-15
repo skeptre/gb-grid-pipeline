@@ -282,4 +282,4 @@ def test_the_admin_connection_pins_the_search_path(roles, tmp_path, monkeypatch)
 
     monkeypatch.setattr(psycopg, 'connect', spy)
     assert set_github_login(roles['login_file'], to='pipeline', repo='o/r') == 0
-    assert [x.replace(' ', '') for x in seen] == ['pg_catalog,pg_temp']
+    assert seen and {x.replace(' ', '') for x in seen} == {'pg_catalog,pg_temp'}

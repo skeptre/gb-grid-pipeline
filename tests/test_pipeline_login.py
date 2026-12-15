@@ -884,3 +884,124 @@ def test_the_first_statement_on_the_admin_connection_pins_the_search_path(stage)
     for name in ('has_database_privilege', 'pg_get_userbyid', 'pg_backend_pid',
                  'current_setting', 'pg_get_function_identity_arguments'):
         assert not re.search(rf'(?<![.\w]){name}\(', source.split('"""', 2)[2]), name
+
+
+# ---------------------------------------- M3: after the switch, only the login may run
+
+
+def pipeline_cli(w, *args, user, password):
+    """Run `gridpipe <args>` as `user` (no env file: the shell holds the login)."""
+    w.close_all()
+    w.as_user(user, password)
+    return cli.main(list(args))
+
+
+def marker(w):
+    return w.superuser.execute(
+        "SELECT obj_description(oid, 'pg_namespace') FROM pg_namespace WHERE nspname = 'ops'"
+    ).fetchone()[0]
+
+
+JOBS = (('migrate',), ('run', '--fail-on-purpose'), ('backfill', '--start', '2026-01-01',
+                                                      '--end', '2026-01-01'),
+        ('replay', '--source', 'carbon_regional', '/nonexistent'))
+
+
+def test_before_the_switch_the_admin_runs_as_before(stage, capsys):
+    w = stage
+    assert marker(w) is None
+    assert pipeline_cli(w, 'migrate', user=w.admin, password=ADMIN_PASSWORD) == 0
+
+
+def test_the_switch_writes_the_marker_and_the_rehearsal_does_not(stage):
+    w = stage
+    assert w.setup('--rehearse') == 0
+    assert marker(w) is None
+    assert w.setup() == 0
+    assert marker(w) == f'gridpipe-login={w.login}'
+
+
+@pytest.mark.parametrize('job', JOBS, ids=lambda j: j[0])
+def test_after_the_switch_the_admin_is_refused_on_every_job_path(stage, capsys, job):
+    w = stage
+    assert w.setup() == 0
+    capsys.readouterr()
+    code = pipeline_cli(w, *job, user=w.admin, password=ADMIN_PASSWORD)
+    err = capsys.readouterr().err
+    assert code == 2
+    assert f'signed in as {w.admin}' in err and w.login in err
+    assert 'set-github-login --to admin' in err  # how to go back on purpose
+    assert 'rotate' in err.lower()  # and what to do if the password leaked
+
+
+def test_after_the_switch_the_login_runs(stage, capsys):
+    w = stage
+    assert w.setup() == 0
+    password = w.login_password()
+    assert pipeline_cli(w, 'migrate', user=w.login, password=password) == 0
+    assert 'refused' not in capsys.readouterr().err
+
+
+def test_a_login_that_can_create_roles_is_refused(stage, capsys):
+    w = stage
+    assert w.setup() == 0
+    password = w.login_password()
+    w.superuser.execute(f'ALTER ROLE "{w.login}" CREATEROLE')
+    code = pipeline_cli(w, 'migrate', user=w.login, password=password)
+    err = capsys.readouterr().err
+    assert code == 2 and 'CREATEROLE' in err and w.login in err
+
+
+def test_apply_migrations_itself_refuses_the_admin(stage):
+    w = stage
+    assert w.setup() == 0
+    with w.admin_conn() as conn, pytest.raises(db.LoginGuardError):
+        db.apply_migrations(conn)
+
+
+def test_a_repair_keeps_the_marker(stage):
+    w = stage
+    assert w.setup() == 0
+    w.superuser.execute(f'ALTER TABLE ops.watermarks OWNER TO "{w.admin}"')
+    assert w.setup() == 0
+    assert marker(w) == f'gridpipe-login={w.login}'
+
+
+def test_going_back_to_the_admin_clears_the_marker(stage, tmp_path, monkeypatch, capsys):
+    w = stage
+    assert w.setup() == 0
+    FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.login})
+    code = pipeline_cli(w, '--env-file', str(w.env_file), 'set-github-login', '--to', 'admin',
+                        user=w.admin, password=ADMIN_PASSWORD)
+    assert code == 0
+    assert marker(w) is None
+    assert pipeline_cli(w, 'migrate', user=w.admin, password=ADMIN_PASSWORD) == 0
+
+
+def test_set_github_login_to_pipeline_writes_the_marker(stage, tmp_path, monkeypatch):
+    w = stage
+    assert w.setup() == 0
+    FakeGh(tmp_path, monkeypatch)
+    w.superuser.execute('COMMENT ON SCHEMA ops IS NULL')  # e.g. an older setup
+    code = pipeline_cli(w, '--env-file', str(w.out), 'set-github-login', '--to', 'pipeline',
+                        user=w.login, password=w.login_password())
+    assert code == 0
+    assert marker(w) == f'gridpipe-login={w.login}'
+
+
+def test_undo_clears_the_marker_and_the_admin_runs_again(stage, tmp_path, monkeypatch):
+    w = stage
+    assert w.setup() == 0
+    FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
+    assert w.setup('--undo') == 0
+    assert marker(w) is None
+    assert pipeline_cli(w, 'migrate', user=w.admin, password=ADMIN_PASSWORD) == 0
+
+
+def test_undo_leaves_a_comment_that_is_not_ours(stage, tmp_path, monkeypatch):
+    w = stage
+    assert w.setup() == 0
+    w.superuser.execute("COMMENT ON SCHEMA ops IS 'something else'")
+    FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
+    assert w.setup('--undo') == 0
+    assert marker(w) == 'something else'

@@ -24,7 +24,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-from gridpipe import ghcli
+from gridpipe import db, ghcli
 
 DEFAULT_LOGIN = 'gridpipe'
 # Every schema the pipeline or dbt creates. The login owns all that are present.
@@ -431,6 +431,7 @@ def _undo(conn, admin: str, login: str, log, *, repo: str, force: bool) -> int:
             ident = sql.Identifier(login)
             _execute(conn, sql.SQL('REASSIGN OWNED BY {} TO CURRENT_USER').format(ident), log=log)
             _execute(conn, sql.SQL('DROP OWNED BY {}').format(ident), log=log)
+            db.clear_login_marker(conn)  # the admin owns ops again; the guard must not remain
             _execute(conn, sql.SQL('DROP ROLE {}').format(ident), log=log)
     except psycopg.Error as exc:
         print(f'error: undo failed, nothing changed: {_message(exc)}', file=sys.stderr)
@@ -497,6 +498,8 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
                     f'verify failed: {len(remaining)} objects are not owned by {login}'
                 )
             _say(f'verify: 0 objects not owned by {login} ({len(moves)} moved)')
+            # M3: from now on a run that signs in as anyone else is refused
+            db.set_login_marker(conn, login)
             if rehearse:
                 _smoke_test(conn, login, log)
                 _say(f'smoke test as {login}: OK (create, alter, view, rename, truncate, temp)')

@@ -190,11 +190,21 @@ def main(argv: list[str] | None = None) -> int:
                 repo=args.repo, force=args.force,
             )
 
+    settings = load_settings()
+    try:
+        return _run_database_command(args, settings)
+    except db.LoginGuardError as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
+
+
+def _run_database_command(args, settings) -> int:
     # Imported here so `gridpipe --help` works without a database.
     from gridpipe import dbt_results, ingest, status
 
-    settings = load_settings()
     with db.connect() as conn:
+        if args.command in ('run', 'backfill', 'replay'):
+            db.check_pipeline_login(conn)  # before the switch this does nothing
         if args.command == 'migrate':
             applied = db.apply_migrations(conn)
             print(f'applied: {applied}' if applied else 'schema is up to date')

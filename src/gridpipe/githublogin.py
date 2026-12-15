@@ -15,7 +15,7 @@ from pathlib import Path
 
 import psycopg
 
-from gridpipe import ghcli
+from gridpipe import db, ghcli
 from gridpipe.config import read_env_file
 
 WORKFLOW_FILE = 'pipeline.yml'
@@ -27,6 +27,33 @@ def _fail(message: str, code: int = 2) -> int:
     return code
 
 
+def _connect(values: dict[str, str]) -> psycopg.Connection:
+    """Sign in with the file's values only. The search path is pinned (H1)."""
+    return psycopg.connect(
+        host=values['PGHOST'],
+        port=values.get('PGPORT') or '5432',
+        dbname=values['PGDATABASE'],
+        user=values['PGUSER'],
+        password=values['PGPASSWORD'],
+        sslmode=values.get('PGSSLMODE') or 'prefer',
+        connect_timeout=15,
+        options='-c search_path=pg_catalog,pg_temp',  # no planted look-alikes
+    )
+
+
+def _update_marker(values: dict[str, str], to: str, signed_in: str) -> str | None:
+    """Write (to pipeline) or clear (to admin) the run-time guard. Returns an error or None."""
+    try:
+        with _connect(values) as conn:
+            if to == 'pipeline':
+                db.set_login_marker(conn, signed_in)
+            else:
+                db.clear_login_marker(conn)
+    except psycopg.Error as exc:
+        return type(exc).__name__ + ': ' + (str(exc).strip().splitlines() or [''])[0]
+    return None
+
+
 def set_github_login(env_file: Path, *, to: str, repo: str) -> int:
     values = read_env_file(env_file)
     missing = [key for key in REQUIRED if not values.get(key)]
@@ -36,16 +63,7 @@ def set_github_login(env_file: Path, *, to: str, repo: str) -> int:
 
     # 1. Prove the login works, with the file's values only (nothing from the shell).
     try:
-        with psycopg.connect(
-            host=values['PGHOST'],
-            port=values.get('PGPORT') or '5432',
-            dbname=values['PGDATABASE'],
-            user=user,
-            password=password,
-            sslmode=values.get('PGSSLMODE') or 'prefer',
-            connect_timeout=15,
-            options='-c search_path=pg_catalog,pg_temp',  # H1: no planted look-alikes
-        ) as conn:
+        with _connect(values) as conn:
             signed_in, can_create_roles = conn.execute(
                 'SELECT current_user, (SELECT rolcreaterole OR rolsuper FROM pg_roles '
                 'WHERE rolname = current_user)'
@@ -89,6 +107,14 @@ def set_github_login(env_file: Path, *, to: str, repo: str) -> int:
     if read_back != signed_in:
         return _fail(f'GitHub says PGUSER is {read_back!r}, not {signed_in!r}. Keep the workflow '
                      'disabled and run this command again.', 1)
-    print(f'GitHub now has PGUSER={read_back} and a new PGPASSWORD secret. '
-          'Enable the workflow when you are ready.')
+    print(f'GitHub now has PGUSER={read_back} and a new PGPASSWORD secret.')
+
+    # 5. The run-time guard follows GitHub: set for the pipeline login, cleared for the admin.
+    problem = _update_marker(values, to, signed_in)
+    if problem:
+        return _fail(
+            f'GitHub is set, but the run-time guard could not be updated ({problem}). Keep the '
+            'workflow disabled and run this command again.', 1)
+    print('The run-time guard is ' + ('on' if to == 'pipeline' else 'off')
+          + '. Enable the workflow when you are ready.')
     return 0
