@@ -136,3 +136,36 @@ def test_export_picks_the_right_credits_from_status_attribution():
     assert credits[1]['licence'] == 'CC BY 4.0' and 'Changes were made' in credits[1]['text']
     assert credits[2]['licence'] == 'NESO Open Data Licence'
     assert credits[3]['text'] == 'This is an independent project, not endorsed by Elexon or NESO.'
+
+
+def test_float_and_decimal_nan_and_infinity_become_null():
+    # The database gives Decimal for numeric and float for double precision: both must be safe.
+    from decimal import Decimal
+
+    for bad in (float('nan'), float('inf'), float('-inf'),
+                Decimal('NaN'), Decimal('Infinity'), Decimal('-Infinity')):
+        assert export._value(bad) is None, bad
+    assert export._value(1.5) == 1.5 and export._value(0.0) == 0.0
+    assert export._value(Decimal('2.50')) == 2.5 and export._value(Decimal('3')) == 3
+
+
+def test_meta_days_missing_never_lists_today_and_incomplete_never_lists_today(db_conn):
+    # Today (14 Dec) has no daily row yet: it is "today, 0 periods", not a missing day.
+    create_empty_gold(db_conn)
+    for day, complete in (('2026-12-11', 'true'), ('2026-12-13', 'false')):
+        db_conn.execute(
+            'INSERT INTO gold.gold_daily_summary VALUES '
+            f"('{day}', 48, 48, {complete}, 612345, 41.0, 45.5, 30000, 20000, 120.5, 0)")
+    days = export.build_export(db_conn, NOW)['meta.json']['days']
+    assert days['missing'] == ['2026-12-12']
+    assert days['today'] == {'date': '2026-12-14', 'periods_present': 0, 'periods_expected': 48}
+    assert [d['date'] for d in days['incomplete']] == ['2026-12-13']
+    assert days['last_finished'] == '2026-12-13'
+    # And once today has a part-day row, it is still neither missing nor incomplete.
+    db_conn.execute(
+        "INSERT INTO gold.gold_daily_summary VALUES "
+        "('2026-12-14', 20, 48, false, 1000, 41.0, 45.5, 30000, 20000, 120.5, 0)")
+    days = export.build_export(db_conn, NOW)['meta.json']['days']
+    assert days['missing'] == ['2026-12-12']
+    assert [d['date'] for d in days['incomplete']] == ['2026-12-13']
+    assert days['today']['periods_present'] == 20

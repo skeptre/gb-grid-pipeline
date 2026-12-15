@@ -236,3 +236,22 @@ def test_late_is_not_shown_by_amber_text_alone():
     rule = re.search(r'td\.late\s*\{([^}]*)\}', css).group(1)
     assert '--warn' not in re.findall(r'(?<![-\w])color:\s*var\((--[\w-]+)\)', rule)
     assert 'var(--warn)' in rule  # the amber is still there, as a marker
+
+
+def test_the_contrast_check_really_fails_on_a_faint_text_colour(tmp_path, monkeypatch):
+    # A guard on the guard: with --ink-soft at 3.6:1 (between 3 and 4.5) the check above must
+    # fail. If someone lowers its threshold, drops the colours it reads or stops it reading the
+    # style sheets, this test fails instead of the page quietly getting harder to read.
+    page = tmp_path / 'page'
+    shutil.copytree(PAGE_DIR, page)
+    css = page / 'status.css'
+    text = css.read_text(encoding='utf-8')
+    faint = re.sub(r'(--ink-soft:\s*)#[0-9a-fA-F]{6}', r'\1#6f7c8a', text)
+    assert faint != text
+    css.write_text(faint, encoding='utf-8')
+    assert 3.0 < _contrast('#6f7c8a', '#e8edf1') < 4.5
+    monkeypatch.setitem(globals(), 'PAGE_DIR', page)
+    with pytest.raises(AssertionError):
+        test_every_text_colour_reaches_4_5_to_1_on_paper()
+    monkeypatch.undo()
+    test_every_text_colour_reaches_4_5_to_1_on_paper()  # the real style sheets still pass
