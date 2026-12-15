@@ -1,3 +1,52 @@
+/* Fonts: Barlow and Barlow Semi Condensed, SIL Open Font License 1.1 (fonts/OFL.txt).
+   Served from this site, so the page asks no other site for anything.
+   Files: latin subset, woff2, from the npm packages @fontsource/barlow@5.3.1 and
+   @fontsource/barlow-semi-condensed@5.3.1 (the same files Google Fonts serves).
+   OFL.txt: https://github.com/google/fonts/blob/main/ofl/barlow/OFL.txt
+   Text outside the latin subset falls back to system-ui. */
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/barlow-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/barlow-latin-500-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/barlow-latin-600-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/barlow-semi-condensed-latin-500-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/barlow-semi-condensed-latin-600-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/barlow-semi-condensed-latin-700-normal.woff2) format('woff2');
+}
+
 :root {
   --paper: #e8edf1;      /* cool grey-blue, like a printed control schedule */
   --ink: #1c2b3d;        /* navy drafting ink */
@@ -33,7 +82,6 @@ h1, h2 { font-family: var(--head); font-weight: 600; margin: 0; }
 .verdict[data-state="fail"] h2 { color: var(--fault); }
 .verdict[data-state="warn"] h2 { color: var(--warn); }
 .verdict p { margin: 0.75rem 0 0; color: var(--ink-soft); max-width: 62ch; }
-.verdict .error { color: var(--fault); }
 
 section { margin-top: 3rem; }
 section > h2 { font-size: 1.25rem; margin-bottom: 0.25rem; }
@@ -77,7 +125,8 @@ th, td { padding: 0.55rem 0.75rem 0.55rem 0; border-bottom: 1px solid var(--rule
          vertical-align: top; }
 td.num, th.num { text-align: right; }
 td .sub { display: block; color: var(--ink-soft); font-size: 0.8125rem; }
-td.late { color: var(--fault); }
+td.late { color: var(--warn); }
+td.stale { color: var(--fault); }
 
 .facts { margin: 0.75rem 0 0; padding: 0; list-style: none; }
 .facts li { padding: 0.35rem 0; }

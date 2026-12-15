@@ -34,23 +34,44 @@ BMRS_LICENCE = (
 )
 
 
+CARBON_SITE = 'https://carbonintensity.org.uk/'
+NESO_OPEN_LICENCE = 'https://www.neso.energy/data-portal/NESO-open-licence'
+
+
 def attribution(year: int) -> list[dict]:
-    """Credits the two data licences ask for, with links to the licences."""
+    """Credits the data licences ask for, with links to the licences and to the source.
+
+    The carbon intensity API says it is licensed CC BY 4.0, which asks for the
+    source, the licence and a note of changes. NESO's data portal lists the same data
+    under the NESO Open Data Licence, so both are named.
+    """
     return [
         {
             'text': f'Contains BMRS data © Elexon Limited copyright and database right {year}.',
             'licence': 'Licence to use BMRS open data',
             'url': BMRS_LICENCE,
+            'source_url': None,
         },
         {
-            'text': 'Carbon intensity forecasts: NESO Carbon Intensity API.',
+            'text': (
+                'Carbon intensity forecasts: NESO Carbon Intensity API. '
+                'Changes were made: the forecasts are matched to half hours and averaged by day.'
+            ),
             'licence': 'CC BY 4.0',
             'url': 'https://creativecommons.org/licenses/by/4.0/',
+            'source_url': CARBON_SITE,
+        },
+        {
+            'text': 'Supported by National Energy SO Open Data.',
+            'licence': 'NESO Open Data Licence',
+            'url': NESO_OPEN_LICENCE,
+            'source_url': None,
         },
         {
             'text': 'This is an independent project, not endorsed by Elexon or NESO.',
             'licence': None,
             'url': None,
+            'source_url': None,
         },
     ]
 

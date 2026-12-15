@@ -205,5 +205,9 @@ A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 
 - Contains BMRS data © Elexon Limited copyright and database right 2026.
   [Licence to use BMRS open data](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/).
-- Carbon intensity forecasts: NESO Carbon Intensity API, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Carbon intensity forecasts: NESO Carbon Intensity API (<https://carbonintensity.org.uk/>),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes were made: the forecasts
+  are matched to half hours and averaged by day.
+- Supported by National Energy SO Open Data, under the
+  [NESO Open Data Licence](https://www.neso.energy/data-portal/NESO-open-licence).
 - This is an independent project, not endorsed by Elexon or NESO.

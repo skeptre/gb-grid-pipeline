@@ -2,12 +2,10 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GB grid pipeline status</title>
-<meta name="description" content="Is the GB grid data pipeline running? Last run, rows loaded, data tests, and today's electricity demand half hour by half hour.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<meta name="description" content="Is the GB grid data pipeline running? Last run, rows loaded, data tests, and today's electricity generation half hour by half hour.">
 <link rel="stylesheet" href="status.css">
 </head>
 <body>
@@ -20,12 +18,12 @@
   <div class="verdict" id="verdict" aria-live="polite">
     <h2 id="verdict-title">Loading status…</h2>
     <p id="verdict-detail"></p>
+    <div id="verdict-lines"></div>
   </div>
 
   <section aria-labelledby="today-title">
     <h2 id="today-title">Today, half hour by half hour</h2>
-    <p class="note" id="today-note">Each bar is one settlement period. Its height is national demand,
-      and the blue part is wind generation.</p>
+    <p class="note" id="today-note">Each bar is one settlement period. Its height is metered generation, and the blue part is wind.</p>
     <div class="day">
       <div class="bars" id="bars" role="list"></div>
       <div class="axis"><span>00:00</span><span>12:00</span><span>24:00</span></div>
