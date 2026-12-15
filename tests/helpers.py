@@ -102,13 +102,17 @@ FORECAST_HORIZONS_H = (3, 9, 18, 30)  # one per horizon bucket of gold_wind_fore
 
 
 def synthetic_payloads(first: date, days: int, *, forecast_days: int = 0,
-                       freq_per_period: int = 4, seed: int = 7) -> dict[str, dict]:
+                       freq_per_period: int = 4, seed: int = 7,
+                       gaps: dict[date, set[int] | None] | None = None) -> dict[str, dict]:
     """API-shaped payloads for `days` UK days from `first`, with daily and weather-like
     variation (the same seed gives the same data). Every value is made up.
 
     forecast_days: extra days after the last one that have only carbon forecasts.
     freq_per_period: frequency readings (15 s apart) at the start of each half hour.
+    gaps: {day: periods that have no FUELHH, demand or frequency record}; None = the whole
+        day. Carbon forecasts and wind forecasts are not affected.
     """
+    gaps = gaps or {}
     rng = random.Random(seed)
     fuelhh, demand, windfor, freq, carbon = [], [], [], [], []
     for offset in range(days + forecast_days):
@@ -138,7 +142,8 @@ def synthetic_payloads(first: date, days: int, *, forecast_days: int = 0,
                 'PS': -200 + 500 * evening,
             }
             published = _z(end)
-            if offset < days:
+            lost = day in gaps and (gaps[day] is None or period in gaps[day])
+            if offset < days and not lost:
                 for fuel, value in fuels.items():
                     fuelhh.append({
                         'dataset': 'FUELHH', 'publishTime': published, 'startTime': _z(start),
@@ -202,10 +207,12 @@ def utc_session():
 
 
 def build_days(conn, first: date, days: int, *, forecast_days: int = 0,
-               freq_per_period: int = 4, seed: int = 7) -> None:
+               freq_per_period: int = 4, seed: int = 7,
+               gaps: dict[date, set[int] | None] | None = None) -> None:
     """Load `days` synthetic UK days into bronze and build every gold table (PGTZ=UTC)."""
     payloads = synthetic_payloads(
-        first, days, forecast_days=forecast_days, freq_per_period=freq_per_period, seed=seed
+        first, days, forecast_days=forecast_days, freq_per_period=freq_per_period, seed=seed,
+        gaps=gaps,
     )
     run_id = start_run(conn, 'manual')
     for name, payload in payloads.items():
@@ -215,6 +222,44 @@ def build_days(conn, first: date, days: int, *, forecast_days: int = 0,
             source.parse(payload), fetched_at=FETCHED,
         )
     with utc_session():
-        for _ in range(2):  # the second build is the incremental one
-            result = dbt_run('build', '--select', *GOLD_MODELS)
-            assert result.success, result.exception
+        assert dbt_run('seed').success
+        for _ in range(2):  # the second run is the incremental one; no tests are run
+            assert dbt_run('run', '--select', *GOLD_MODELS).success
+
+
+# Column names and types of the five gold tables the dashboard export reads, as dbt makes them.
+GOLD_TABLES = {
+    'gold_daily_summary': (
+        'settlement_date date, periods_present bigint, periods_expected integer, '
+        'is_complete boolean, generated_mwh numeric, wind_share_pct numeric, '
+        'renewable_share_pct numeric, peak_demand_mw integer, min_demand_mw integer, '
+        'avg_gb_carbon_gco2_kwh numeric, seconds_outside_operational_limits bigint'
+    ),
+    'gold_wind_forecast_error': (
+        'forecast_for_date date, horizon_bucket text, forecasts bigint, mae_mw numeric, '
+        'bias_mw numeric'
+    ),
+    'gold_carbon_regional_daily': (
+        'forecast_date date, region_id smallint, region_name text, is_aggregate boolean, '
+        'avg_gco2_kwh numeric, min_gco2_kwh integer, max_gco2_kwh integer, half_hours bigint'
+    ),
+    'gold_generation_halfhourly': (
+        'settlement_date date, settlement_period smallint, start_time timestamptz, '
+        'total_generation_mw bigint, net_imports_mw bigint, pumped_storage_mw bigint, '
+        'wind_mw bigint, nuclear_mw bigint, gas_mw bigint, renewable_mw bigint, '
+        'renewable_share_pct numeric, wind_share_pct numeric, demand_mw integer, '
+        'fuel_types_reported bigint'
+    ),
+    'gold_frequency_halfhourly': (
+        'period_start timestamptz, min_hz numeric, max_hz numeric, '
+        'avg_hz numeric, readings bigint, seconds_outside_operational_limits bigint'
+    ),
+}
+
+
+def create_empty_gold(conn, *, only: tuple[str, ...] | None = None) -> None:
+    """Empty gold tables with the same columns dbt makes (for tests with no dbt run)."""
+    conn.execute('CREATE SCHEMA IF NOT EXISTS gold')
+    for table, columns in GOLD_TABLES.items():
+        if only is None or table in only:
+            conn.execute(f'CREATE TABLE gold.{table} ({columns})')
