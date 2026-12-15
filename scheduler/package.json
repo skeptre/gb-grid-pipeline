@@ -1,0 +1,10 @@
+{
+  "name": "gb-grid-scheduler",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that starts the gb-grid-pipeline workflow when GitHub's own schedule has not.",
+  "scripts": {
+    "test": "node --test"
+  }
+}
