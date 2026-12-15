@@ -98,7 +98,7 @@ def test_the_guard_runs_before_the_deployment_and_looks_for_a_server_closed():
     assert guard < DEPLOY.index('$password = New-DatabasePassword')
     assert guard < DEPLOY.index('deployment group create')
     # "does a server exist?" uses Invoke-Az (stops on error), never the quiet variant
-    assert re.search(r'\$serverCount = \[int\]\(Invoke-Az postgres flexible-server list', DEPLOY)
+    assert re.search(r'\$serverJson = Invoke-Az postgres flexible-server list', DEPLOY)
     assert 'Invoke-AzQuiet postgres flexible-server list' not in DEPLOY.split('3b.')[1]
     assert re.search(r'if \(\$serverCount -gt 0\)', DEPLOY)  # a first deploy goes on without asking
     asking = DEPLOY[guard:guard + 1500]
@@ -181,17 +181,29 @@ def test_the_guard_cannot_be_switched_off_by_an_edit_that_keeps_its_name():
     assert re.search(r'^\s*exit 0\s*$', stop.group(1), re.M)
 
 
-FINDING_TEARDOWN = pytest.mark.xfail(strict=True, reason=(
-    'FINDING (teardown.ps1:60): a single-quoted string does not expand $Repo, so the owner is '
-    'shown the literal text https://github.com/$Repo/settings/secrets/actions. Builder: change '
-    'it to a double-quoted string, then remove this marker.'))
-
-
-@pytest.mark.parametrize(
-    'name', ['deploy.ps1', pytest.param('teardown.ps1', marks=FINDING_TEARDOWN)]
-)
+@pytest.mark.parametrize('name', ['deploy.ps1', 'teardown.ps1'])
 def test_no_single_quoted_message_contains_a_variable_that_should_expand(name):
     text = (INFRA / name).read_text(encoding='utf-8')
     bad = [line.strip() for line in text.splitlines()
            if re.match(r"\s*Write-(Host|Warning)\s+'[^']*\$[A-Za-z]", line)]
     assert bad == []
+
+
+def test_the_server_lookup_has_no_parentheses_and_stops_on_an_unusable_answer():
+    """A Windows az.cmd can mangle `length(@)`; an empty answer must not read as 'no servers'."""
+    assert 'length(@)' not in DEPLOY
+    assert "--query '[].name' --output json" in DEPLOY
+    block = DEPLOY.split('3b.')[1].split('if ($serverCount -gt 0)')[0]
+    assert re.search(r"-notmatch '\^\\\[\.\*\\\]\$'\)\s*\{\s*throw ", block)
+    assert re.search(r"\$serverCount = if \(\$serverText -eq '\[\]'\) \{ 0 \} else \{ 1 \}", block)
+
+
+def test_an_az_failure_never_prints_the_arguments():
+    """M4: `az deployment ... --parameters adminPassword=...` must not end up in an error text."""
+    body = DEPLOY.split('function Invoke-Az {')[1].split('function Invoke-AzQuiet')[0]
+    throws = [line for line in body.splitlines() if 'throw' in line]
+    assert throws and all('$args -join' not in line for line in throws)
+    assert any('$args[0..2]' in line for line in throws)
+    assert '$args' not in ' '.join(line for line in body.splitlines()
+                                   if 'throw' not in line and '&' not in line and line.strip()
+                                   and not line.strip().startswith('#'))

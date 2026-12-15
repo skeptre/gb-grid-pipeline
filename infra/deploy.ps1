@@ -60,7 +60,9 @@ function Invoke-Az {
     # not throw in PowerShell, so the exit code has to be checked by hand.
     $output = & az @args
     if ($LASTEXITCODE -ne 0) {
-        throw "az $($args -join ' ') failed (exit code $LASTEXITCODE)"
+        # Only the first three words (for example "az postgres flexible-server"): the rest
+        # can hold a password (--parameters adminPassword=...), and an error text is logged.
+        throw "az $($args[0..2] -join ' ') failed (exit code $LASTEXITCODE)"
     }
     return $output
 }
@@ -207,7 +209,13 @@ else {
 $serverCount = 0
 if ($groupExisted) {
     # Invoke-Az, not the quiet one: if the lookup fails the script stops.
-    $serverCount = [int](Invoke-Az postgres flexible-server list --resource-group $ResourceGroup --query 'length(@)' --output tsv)
+    # A JSON list of names: a query with parentheses can be mangled by a Windows az.cmd.
+    $serverJson = Invoke-Az postgres flexible-server list --resource-group $ResourceGroup --query '[].name' --output json
+    $serverText = (($serverJson | Out-String).Trim() -replace '\s', '')
+    if ($serverText -notmatch '^\[.*\]$') {
+        throw 'The server lookup gave an unusable answer (not a JSON list). Stopped before deploying; nothing was changed.'
+    }
+    $serverCount = if ($serverText -eq '[]') { 0 } else { 1 }
 }
 if ($serverCount -gt 0) {
     $adminUser = Get-AdminLoginName

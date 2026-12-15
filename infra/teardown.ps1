@@ -57,4 +57,4 @@ Write-Host 'One manual step: the hourly workflow only runs while the AZURE_STORA
 Write-Host 'variable exists. Delete it so the schedule skips itself instead of failing:'
 Write-Host "  https://github.com/$Repo/settings/variables/actions"
 Write-Host 'The secret PGPASSWORD (the pipeline login) now points at a server that is gone;'
-Write-Host 'delete it too, at https://github.com/$Repo/settings/secrets/actions'
+Write-Host "delete it too, at https://github.com/$Repo/settings/secrets/actions"
