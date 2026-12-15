@@ -83,7 +83,7 @@ response. Download one response, compare it with the recorded sample in
 | Step | Likely cause | Fix |
 | --- | --- | --- |
 | Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed (read [Running the script again](AZURE_SETUP.md#running-the-script-again) first) |
-| Open the database firewall | The identity lost its role, or the server is gone | Add the role back in the portal: server → Access control (IAM) → Add role assignment → "GB Grid Firewall Operator" → the app `gh-gb-grid-pipeline`. For the blob role, do the same on the storage account with "Storage Blob Data Contributor". Run `infra/deploy.ps1` again only as a last resort, after reading [Running the script again](AZURE_SETUP.md#running-the-script-again): it makes a new database password |
+| Open the database firewall | The identity lost its role, or the server is gone | Add the role back in the portal: server → Access control (IAM) → Add role assignment → the custom role whose name starts with "GB Grid Firewall Operator" → the app `gh-gb-grid-pipeline`. For the blob role, do the same on the storage account with "Storage Blob Data Contributor". If the server is gone, run `infra/deploy.ps1` (last resort; it makes a new password). Read [Running the script again](AZURE_SETUP.md#running-the-script-again) first |
 | Open the database firewall | `not a public IPv4 address` | The IP lookup (ipify) gave a bad reply. Re-run the workflow |
 | Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
 

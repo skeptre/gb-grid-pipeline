@@ -154,13 +154,14 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
      `sources` = `fuelhh,demand,windfor,carbon_regional`. Then the next month,
      and so on, up to yesterday. Starting on 2026-01-01 covers both 2026
      clock changes.
-   - `freq` separately: `backfill_start` = 30 days ago, `sources` = `freq`
+   - `freq` separately: `sources` = `freq`. Start with 7 days
+     (`backfill_start` = 7 days ago), then do up to 30 days ago
      (15-second data is large, so only a month).
 
    Why months: the workflow signs in to Azure once, and that sign-in lasts
    about an hour (an assumption, not measured). After that, saving raw files
    may fail. Time the first month. If it takes more than about an hour, use
-   half-months. For `freq`, start with one week to time it, then size the
+   half-months. For `freq`, start with 7 days to time it, then size the
    rest by that.
 
    Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the

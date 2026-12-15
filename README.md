@@ -181,7 +181,7 @@ container run does not follow that rule, so it can write production data
 at the same time as the workflow. `--trigger manual` only marks the run as
 manual in the run history. It does not stop two runs at once: `run` takes
 no lock. If you must, run it only when the Actions tab shows no run in
-progress, and not near minute 17 or 23 of the hour. A container run with
+progress, and not near the hourly start. The hourly run starts at minute 17 (minute 23 once PR #11 is merged), and also at minute 53 if the Cloudflare fallback in PR #16 is deployed. A run can take several minutes. A container run with
 `GRIDPIPE_STORE=local` against Azure also keeps no raw copy in Blob
 storage, so those rows could not be replayed from raw files.
 
