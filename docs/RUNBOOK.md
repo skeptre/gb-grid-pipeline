@@ -470,7 +470,7 @@ A table that does not exist yet is not an error: its file is empty and
 
 The next hourly run tries again, so nothing needs undoing. To try now: run the
 Pipeline workflow by hand, or locally
-`uv run gridpipe --env-file .env.azure status --out /tmp/site` (read only).
+`uv run gridpipe --env-file .env.pipeline status --out /tmp/site` (read only).
 
 ## The dashboard page shows a message instead of charts
 
