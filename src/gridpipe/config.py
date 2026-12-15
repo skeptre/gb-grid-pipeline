@@ -85,3 +85,24 @@ def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
     target = os.environ if env is None else env
     for key, value in read_env_file(path).items():
         target.setdefault(key, value)
+
+
+# The settings that decide which database, and who signs in.
+DATABASE_KEYS = ('PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE')
+
+
+def env_conflicts(file_values: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
+    """Where the shell already holds a different database setting than the file.
+
+    `--env-file` never overrides the shell (see load_env_file). So a window that
+    still holds the admin's settings would quietly run a command meant for the
+    pipeline login, or the other way round. A password is never shown.
+    """
+    found = []
+    for key in DATABASE_KEYS:
+        if key in file_values and key in environ and environ[key] != file_values[key]:
+            if key == 'PGPASSWORD':
+                found.append('a different PGPASSWORD than the file')
+            else:
+                found.append(f'{key}={environ[key]} (the file says {key}={file_values[key]})')
+    return found

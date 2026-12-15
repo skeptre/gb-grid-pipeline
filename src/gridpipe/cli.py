@@ -8,6 +8,7 @@
     gridpipe record-dbt-results FILE      keep dbt test and model results (run_results.json)
     gridpipe status --out DIR             write the status page (status.json + index.html)
     gridpipe setup-pipeline-login         the pipeline's own database login (run as the admin)
+    gridpipe set-github-login --to pipeline|admin   put that login into GitHub (run by the owner)
 
 Database settings come from PGHOST, PGUSER, PGPASSWORD, PGDATABASE, ... or
 from a file given with --env-file (for example .env.azure).
@@ -16,13 +17,20 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import sys
 from datetime import date
 from pathlib import Path
 
 from gridpipe import db
-from gridpipe.config import load_env_file, load_settings, parse_sources
+from gridpipe.config import (
+    env_conflicts,
+    load_env_file,
+    load_settings,
+    parse_sources,
+    read_env_file,
+)
 from gridpipe.timeutil import parse_utc
 
 
@@ -133,6 +141,14 @@ def build_parser() -> argparse.ArgumentParser:
                        help='hand everything back to the admin and drop the login')
     setup.add_argument('--force', action='store_true',
                        help='with --undo: go on when GitHub cannot be asked')
+
+    github = commands.add_parser(
+        'set-github-login',
+        help="set GitHub's PGUSER and PGPASSWORD from the --env-file (the owner runs this)",
+    )
+    github.add_argument('--to', choices=('pipeline', 'admin'), required=True,
+                        help='which login the file holds: the pipeline login or the admin')
+    github.add_argument('--repo', default='skeptre/gb-grid-pipeline', help='GitHub repository')
     return parser
 
 
@@ -141,7 +157,24 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     configure_logging(args.verbose)
     if args.env_file:
+        conflicts = env_conflicts(read_env_file(args.env_file), os.environ)
+        if conflicts:
+            print(
+                'error: your shell already has ' + ' and '.join(conflicts) + '. An env file '
+                'never overrides the shell. Open a new window and run the command again.',
+                file=sys.stderr,
+            )
+            return 2
         load_env_file(args.env_file)
+
+    if args.command == 'set-github-login':
+        from gridpipe import githublogin
+
+        if not args.env_file:
+            print('error: set-github-login needs --env-file (the file with the login).',
+                  file=sys.stderr)
+            return 2
+        return githublogin.set_github_login(args.env_file, to=args.to, repo=args.repo)
 
     if args.command == 'wait-db':
         return 0 if db.wait_for_db(args.timeout, args.interval) else 1
