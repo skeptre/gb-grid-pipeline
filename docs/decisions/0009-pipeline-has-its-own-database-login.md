@@ -57,6 +57,23 @@ word `gridpipe` in every log line.)
 - **A shell that still holds the other login.** An env file never overrides the
   shell. `gridpipe` exits 2 when `--env-file` disagrees with PG settings already
   in the shell, and `set-github-login` reads only its file.
+- **The admin runs the login's code.** The login owns the tables, so a trigger or
+  function it (or an attacker holding its password) adds there runs with the
+  rights of whoever uses it next, including the admin. Three things limit this:
+  the admin tool pins `search_path = pg_catalog, pg_temp` and qualifies every
+  built-in, so a look-alike function in `public` or in a schema named after the
+  admin never runs; all admin work on those tables goes through
+  `.env.pipeline`, not the admin file; and after a suspected leak the answer is
+  to rotate the password, never to fall back to the admin.
+- **A wrong login in a run.** After the switch, `COMMENT ON SCHEMA ops` holds
+  `gridpipe-login=<name>`, and `migrate`, `run`, `backfill` and `replay` refuse
+  any other login, or a login with CREATEROLE or SUPERUSER. It needs no
+  migration and no change under `.github/`. `set-github-login --to admin` and
+  `--undo` clear it.
+- **Range types.** The switch moves ownership of types, but the constructor
+  functions of a range type belong to the bootstrap superuser and cannot be
+  moved, so a range type would break the switch. The project has none today;
+  add none without changing this.
 - **A re-run of `deploy.ps1`** gives the admin a new password written only to
   `.env.azure`. If GitHub still held the admin, runs would fail; so the script
   asks unless GitHub is known to hold a non-admin login.

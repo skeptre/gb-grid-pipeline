@@ -17,12 +17,15 @@ The alert is one GitHub issue with the label `pipeline-failure`, assigned
 to the repository owner. Later failures add comments to it. The next
 successful run closes it, so a closed issue means it recovered by itself.
 
-Useful queries (connect with the settings in `.env.azure` or `.env.pipeline`;
-these only read). **Anything that changes tables or data uses `.env.pipeline`,
-the pipeline's own login**, so the objects it makes belong to the login that
-the hourly run uses. Before the switch (see "Switch to the pipeline login")
-that file does not exist yet: use `.env.azure`, and run the setup afterwards,
-which repairs anything the admin made.
+Useful queries (connect with the settings in `.env.pipeline`). **Every query and
+command in this runbook uses `.env.pipeline`, the pipeline's own login**, so the
+objects it makes belong to the login that the hourly run uses. The only two
+exceptions are `setup-pipeline-login` and `set-github-login --to admin`: they
+need the admin. Why this matters: anything the admin creates on the login's
+tables (a trigger, a function) would run with the admin's rights the next time
+the admin touches those tables (see ADR 0009). Before the switch (see "Switch
+to the pipeline login") that file does not exist yet. Until then, read with
+`.env.azure` and write nothing; the setup repairs anything the admin made.
 
 ```sql
 -- The last runs
@@ -326,9 +329,8 @@ Remove-Item Env:PGOPTIONS
 ```
 
 (V004's own error message names `.env.azure`. A migration file that was applied
-cannot change, so the message stays. Use `.env.pipeline`; before the switch that
-file does not exist, so use `.env.azure` and run `setup-pipeline-login`
-afterwards.)
+cannot change, so the message stays. Use `.env.pipeline`. If the switch is not
+done yet, that file does not exist: run the switch first.)
 
 Then enable the workflow again. Expect about twice the disk use afterwards;
 `VACUUM FULL` on the five bronze tables gives it back if the disk gets tight
@@ -517,7 +519,8 @@ window" above). From a checkout of master:
 6. `uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline`.
    It checks the sign-in, prints `GitHub PGUSER will be: gridpipe`, refuses
    unless the workflow is disabled, sets the variable and the secret, and reads
-   the variable back. If it stops half way, run it again.
+   the variable back, and turns the run-time guard on (see below). If it stops
+   half way, run it again.
 7. Enable the workflow and run it once by hand:
    ```powershell
    gh workflow enable pipeline.yml --repo skeptre/gb-grid-pipeline
@@ -526,10 +529,42 @@ window" above). From a checkout of master:
    It must be green, and so must the next scheduled run. Then
    `uv run gridpipe --env-file .env.azure setup-pipeline-login --check` must exit 0 (no drift).
 8. From now on, every command that writes uses `.env.pipeline`.
-9. Some time later, re-run `.\infra\deploy.ps1`. Check that it does not stop at
-   the guard, that `.env.azure` has a new admin password, and that the next
-   run is green. (Nothing about the pipeline's login changes.)
+9. **On the day of the switch, after the first green scheduled run**, re-run
+   `.\infra\deploy.ps1` from master (with PR 6 merged). Until then GitHub's
+   copy of the old admin password still exists in the secret history and in
+   anyone's memory of it; the re-run gives the admin a new password, written
+   only to `.env.azure`. Check that it does not stop at the guard, that
+   `.env.azure` has a new admin password, and that the next run is green.
+   (Nothing about the pipeline's login changes.)
 10. At month 12: [Month 13 budget](#month-13-budget).
+
+### The run-time guard
+
+After the switch, `COMMENT ON SCHEMA ops` holds `gridpipe-login=<name>`. Every
+`migrate`, `run`, `backfill` and `replay` first reads it. A run that signs in as
+anyone else (for example the admin, because a GitHub secret was put back by
+hand), or as a role that can create roles, stops at once with exit code 2 and a
+message. Before the switch there is no marker and nothing changes. The setup
+and `set-github-login --to pipeline` write it; `set-github-login --to admin` and
+`setup-pipeline-login --undo` remove it.
+
+If the guard stops a run you want, do not edit the comment by hand. Go back on
+purpose ("Go back to the admin login"), or fix the secret (`set-github-login --to
+pipeline`).
+
+### Notes
+
+- `setup-pipeline-login` writes `.env.pipeline` next to the `--env-file` you give
+  it (change with `--out`). Keep both files out of folders that others can read.
+- On Windows the file permission `0600` does nothing. Keep the checkout in a
+  folder that only you can read (your user folder), and do not put it in a
+  shared or synced folder.
+- The switch also tries `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, so the
+  login cannot leave objects there. If the admin is not the owner of `public`
+  it only warns: close it as the owner.
+- `--check` also lists what the login owns outside the project schemas. That is
+  drift (exit 3): the pipeline never creates such things. `--undo` refuses while
+  they exist, because it would hand them to the admin.
 
 ## A run fails with "permission denied for ..." or "must be owner of ..."
 
@@ -551,18 +586,26 @@ runs until GitHub has the new one, so disable the workflow first.
 
 1. Disable the workflow, and check that no run is unfinished.
 2. `uv run gridpipe --env-file .env.azure setup-pipeline-login --rotate`
-   (new `.env.pipeline`; the old password stops working).
+   (new `.env.pipeline`; the old password stops working). It first blocks the
+   login, ends all of its open sessions, sets the new password, and then allows
+   the login again, so a stolen session cannot outlive the change.
 3. `uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline`.
 4. Enable the workflow and run it once.
 
 ## Go back to the admin login
 
-The admin password does not change, so this needs no database change. The
-admin keeps working on the objects the login owns.
+The admin password does not change, so this needs no database change apart from
+the guard comment. The admin keeps working on the objects the login owns, and the run-time guard is turned
+off.
+
+**Not if the pipeline password may have leaked: rotate instead** ("Rotate the
+pipeline password"). Never fall back to the admin after a leak: admin work on
+tables the login owns runs the login's triggers and functions with the admin's
+rights (ADR 0009).
 
 1. Disable the workflow.
 2. `uv run gridpipe --env-file .env.azure set-github-login --to admin`
-   (it prints `GitHub PGUSER will be: gridadmin`).
+   (it prints `GitHub PGUSER will be: gridadmin`, and turns the guard off).
 3. Enable the workflow and run it once.
 
 ## Remove the pipeline login

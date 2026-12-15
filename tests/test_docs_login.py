@@ -122,3 +122,37 @@ def test_the_decisions():
 
 def test_env_example_points_to_the_pipeline_file():
     assert '.env.pipeline' in ENV_EXAMPLE
+
+
+def test_in_the_runbook_only_the_two_admin_commands_use_the_admin_file():
+    """M1: every other command line uses .env.pipeline (the admin file is for two commands)."""
+    for number, line in enumerate(RUNBOOK.splitlines(), 1):
+        if '--env-file .env.azure' not in line:
+            continue
+        ok = 'setup-pipeline-login' in line or 'set-github-login --to admin' in line
+        assert ok, f'RUNBOOK:{number}: {line}'
+
+
+def test_after_a_leak_the_runbook_says_rotate_never_the_admin():
+    back = section(RUNBOOK, 'Go back to the admin login')
+    assert 'Not if the pipeline password may have leaked: rotate instead' in back
+    assert 'Never fall back to the admin after a leak' in back
+    adr = flat((DECISIONS / '0009-pipeline-has-its-own-database-login.md').read_text(
+        encoding='utf-8'))
+    assert 'The admin runs the login\'s code' in adr and 'rotate the password' in adr
+    assert 'range type would break the switch' in adr
+
+
+def test_the_switch_ends_with_the_admin_password_rotation_after_the_first_green_run():
+    switch = section(RUNBOOK, 'Switch to the pipeline login')
+    step = re.search(r'9\. (.*?) 10\.', switch).group(1)
+    assert 'On the day of the switch, after the first green scheduled run' in step
+    assert 're-run `.\\infra\\deploy.ps1` from master' in step
+    assert 'new admin password' in step
+
+
+def test_the_runbook_names_the_guard_the_windows_limit_and_the_rotate_sessions():
+    switch = section(RUNBOOK, 'Switch to the pipeline login')
+    assert 'gridpipe-login=<name>' in switch and 'exit code 2' in switch
+    assert '0600` does nothing' in switch and 'only you can read' in switch
+    assert 'ends all of its open sessions' in section(RUNBOOK, 'Rotate the pipeline password')
