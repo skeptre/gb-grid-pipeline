@@ -23,6 +23,13 @@ models:
       - unique_combination:
           arguments:
             columns: [settlement_date]
+    columns:
+      - name: is_complete
+        description: >
+          True when every half hour of the day is there, each reports as many
+          fuel types as the day (or the day before) had at most, and demand is
+          above 0. Older than the gold look-back, a row keeps the old meaning
+          (only the number of half hours) until gold is rebuilt in full.
 
   - name: gold_wind_forecast_error
     description: Wind forecast error (MAE and bias, MW) by day and forecast horizon.
@@ -73,3 +80,50 @@ unit_tests:
       rows:
         - {forecast_for_date: 2026-12-12, horizon_bucket: '0-6h', forecasts: 1,
            mae_mw: 100.0, bias_mw: 100.0}
+
+  - name: daily_summary_is_complete
+    description: >
+      A day is complete only if every half hour is there, each has as many
+      fuel types as the day or the day before, and demand is above 0.
+      Two half hours per day here.
+      12-01 all good; 12-02 one half hour missing; 12-03 second half hour has
+      19 of 20 fuel types; 12-04 demand missing in one half hour; 12-05 has 19
+      fuel types but the day before had 20; 12-06 has 19 and so did the day before.
+    model: gold_daily_summary
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('int_settlement_days')
+        rows:
+          - {settlement_date: 2026-12-01, expected_periods: 2}
+          - {settlement_date: 2026-12-02, expected_periods: 2}
+          - {settlement_date: 2026-12-03, expected_periods: 2}
+          - {settlement_date: 2026-12-04, expected_periods: 2}
+          - {settlement_date: 2026-12-05, expected_periods: 2}
+          - {settlement_date: 2026-12-06, expected_periods: 2}
+      - input: ref('gold_generation_halfhourly')
+        rows:
+          - {settlement_date: 2026-12-01, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-01, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-02, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-03, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-03, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-04, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: null, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-04, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 20}
+          - {settlement_date: 2026-12-05, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-05, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-06, settlement_period: 1, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+          - {settlement_date: 2026-12-06, settlement_period: 2, total_generation_mw: 100, wind_mw: 10, renewable_mw: 10, demand_mw: 90, fuel_types_reported: 19}
+      - input: ref('silver_carbon_regional')
+        rows: []
+      - input: ref('silver_frequency')
+        rows: []
+    expect:
+      rows:
+        - {settlement_date: 2026-12-01, is_complete: true}
+        - {settlement_date: 2026-12-02, is_complete: false}
+        - {settlement_date: 2026-12-03, is_complete: false}
+        - {settlement_date: 2026-12-04, is_complete: false}
+        - {settlement_date: 2026-12-05, is_complete: false}
+        - {settlement_date: 2026-12-06, is_complete: true}

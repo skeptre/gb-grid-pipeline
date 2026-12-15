@@ -1,6 +1,9 @@
--- Every recent settlement day must have exactly the right number of half
+{{ config(severity='warn') }}
+-- Every recent settlement day should have exactly the right number of half
 -- hours: 46 on the day the clocks go forward, 50 when they go back, 48
--- otherwise. A missing or extra period fails the test.
+-- otherwise. A missing or extra period gives a warning and the day shows
+-- is_complete = false in gold_daily_summary. The run does not fail here:
+-- assert_no_large_gap_per_day fails it when too many half hours are missing.
 -- Today is skipped (still in progress), and so is anything before
 -- var('period_check_start') (default: the last 8 days).
 with counted as (

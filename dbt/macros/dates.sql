@@ -28,3 +28,13 @@
         ({{ uk_today() }} - 8)
     {%- endif -%}
 {%- endmacro %}
+
+{# First day the big-gap check looks at: the last var('large_gap_check_days')
+   finished UK days. When period_check_start is set (CI, tests) it wins. #}
+{% macro large_gap_check_start() -%}
+    {%- if var('period_check_start') -%}
+        '{{ var("period_check_start") }}'::date
+    {%- else -%}
+        ({{ uk_today() }} - {{ var('large_gap_check_days') }})
+    {%- endif -%}
+{%- endmacro %}

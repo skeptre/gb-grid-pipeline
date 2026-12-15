@@ -18,6 +18,13 @@ vars:
   # fail every run forever. CI widens them to cover the recorded samples.
   period_check_start: null      # null = 8 days before today (UK local date)
   missing_day_check_days: 7     # recent days that must have data at all
+  # A source missing more half hours than this on one finished UK day is a
+  # real loss of data, so the run fails. Fewer missing half hours only warn.
+  max_missing_periods_per_day: 4
+  # The big-gap check looks at this many finished UK days (yesterday and the
+  # day before). An older gap that Elexon never fills only warns, so it cannot
+  # fail every run for a week.
+  large_gap_check_days: 2
   # Gold re-aggregates this many days back on each run, to pick up revisions.
   gold_lookback_days: 7
 
