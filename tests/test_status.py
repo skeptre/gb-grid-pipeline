@@ -103,3 +103,32 @@ def test_a_run_that_has_not_finished_is_reported(db_conn, tmp_path):
     page = (tmp_path / 'site' / 'index.html').read_text(encoding='utf-8')
     assert page.count("run.status === 'running'") == 1
     assert 'The last run has not finished.' in page
+
+
+def test_quarantine_counts_distinct_records_seen_in_24h(db_conn):
+    batch = db_conn.execute(
+        "INSERT INTO ops.pipeline_runs (trigger) VALUES ('manual') RETURNING run_id"
+    ).fetchone()[0]
+    batch = db_conn.execute(
+        "INSERT INTO ops.ingest_batches (run_id, source) VALUES (%s, 'fuelhh') RETURNING batch_id",
+        (batch,),
+    ).fetchone()[0]
+    for n, reason in enumerate(('old and gone', 'old but seen again', 'new')):
+        db_conn.execute(
+            'INSERT INTO ops.quarantine (batch_id, source, reason, record) '
+            "VALUES (%s, 'fuelhh', %s, %s::jsonb)",
+            (batch, reason, f'{{"n": {n}}}'),
+        )
+    db_conn.execute(
+        "UPDATE ops.quarantine SET quarantined_at = now() - interval '2 days', "
+        "last_seen_at = now() - interval '2 days' WHERE reason = 'old and gone'"
+    )
+    db_conn.execute(
+        "UPDATE ops.quarantine SET quarantined_at = now() - interval '2 days', seen_count = 190 "
+        "WHERE reason = 'old but seen again'"
+    )
+
+    quarantine = build_status(db_conn, now=NOW)['quarantine']
+
+    assert quarantine['records_24h'] == 2
+    assert {r['reason'] for r in quarantine['reasons_24h']} == {'old but seen again', 'new'}

@@ -189,11 +189,12 @@ def _dbt(cur) -> dict | None:
 
 
 def _quarantine(cur) -> dict:
+    """Distinct bad records seen in the last 24 hours (a repeat counts once)."""
     cur.execute(
         """
         SELECT reason, count(*) AS records
         FROM ops.quarantine
-        WHERE quarantined_at > now() - interval '24 hours'
+        WHERE last_seen_at > now() - interval '24 hours'
         GROUP BY reason
         ORDER BY records DESC, reason
         """
