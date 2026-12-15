@@ -19,6 +19,28 @@
 -- Undoing it
 --   A code revert is not enough: the old code cannot load into this schema.
 --   Use scripts/undo_v004.sql (see docs/RUNBOOK.md, "Undo the fetch-time change").
+--
+-- Size
+--   Every bronze row is rewritten once, with an exclusive lock on the five
+--   bronze tables until the end, and disk use roughly doubles until a VACUUM.
+--   That is seconds for a small database and too long for a big one, so
+--   above 1,500,000 bronze rows the migration refuses to run by itself and
+--   says how to run it by hand (see docs/RUNBOOK.md).
+--   (gridpipe.v004_max_rows changes the 1,500,000 limit; the tests use it.)
+
+DO $guard$
+DECLARE
+    total bigint;
+    max_rows bigint := coalesce(nullif(current_setting('gridpipe.v004_max_rows', true), ''), '1500000')::bigint;
+BEGIN
+    SELECT (SELECT count(*) FROM bronze.elexon_fuelhh) + (SELECT count(*) FROM bronze.elexon_demand)
+         + (SELECT count(*) FROM bronze.elexon_windfor) + (SELECT count(*) FROM bronze.elexon_freq)
+         + (SELECT count(*) FROM bronze.carbon_regional)
+    INTO total;
+    IF total > max_rows AND coalesce(current_setting('gridpipe.v004_confirm', true), '') <> 'yes' THEN
+        RAISE EXCEPTION 'bronze is large (% rows); disable the Pipeline workflow and run the migration from your computer: PGOPTIONS=''-c gridpipe.v004_confirm=yes'' uv run gridpipe --env-file .env.azure migrate', total;
+    END IF;
+END $guard$;
 
 CREATE FUNCTION pg_temp.raw_key_fetched_at(key text, fallback timestamptz)
 RETURNS timestamptz LANGUAGE plpgsql AS $$
@@ -28,6 +50,9 @@ DECLARE
 BEGIN
     IF m IS NULL THEN
         RETURN fallback;
+    END IF;
+    IF m[4]::int >= 24 OR m[5]::int >= 60 OR m[6]::int >= 60 THEN
+        RETURN fallback;  -- not a time of day (the Python reader refuses these too)
     END IF;
     RETURN make_timestamptz(m[1]::int, m[2]::int, m[3]::int, m[4]::int, m[5]::int, m[6]::int, 'UTC');
 EXCEPTION WHEN data_exception THEN
