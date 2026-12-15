@@ -12,6 +12,7 @@ whole cluster. The fixture drops them, and gives the database back, at the end.
 import hashlib
 import os
 import re
+import secrets
 import shutil
 import stat
 import time
@@ -31,7 +32,7 @@ dbt_main = pytest.importorskip('dbt.cli.main')
 
 DBT_PROJECT = Path(__file__).resolve().parents[1] / 'dbt'
 DBT_VARS = '{period_check_start: "2026-01-01", missing_day_check_days: 0}'
-ADMIN_PASSWORD = 'admin-secret-for-tests'
+ADMIN_PASSWORD = secrets.token_urlsafe(24)  # made up at run time
 BUILD = ('build', '--select', '+gold_generation_halfhourly', '+assert_expected_periods_per_day')
 T1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 T2 = datetime(2026, 12, 10, 2, 0, tzinfo=UTC)
