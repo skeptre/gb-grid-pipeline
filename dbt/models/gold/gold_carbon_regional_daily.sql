@@ -19,6 +19,6 @@ select
     count(*) as half_hours
 from {{ ref('silver_carbon_regional') }}
 {% if is_incremental() %}
-where period_start >= (select max(forecast_date) from {{ this }}) - 5
+where {{ uk_date('period_start') }} >= (select max(forecast_date) from {{ this }}) - 5
 {% endif %}
 group by 1, 2
