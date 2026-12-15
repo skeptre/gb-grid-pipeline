@@ -135,3 +135,7 @@ def test_the_loaders_exec_so_a_cancel_signal_reaches_python(run_steps):
     assert 'exec uv run gridpipe run' in load_step['run']
     backfill = step(run_steps, 'Backfill past days')
     assert 'exec uv run gridpipe backfill' in backfill['run']
+
+
+def test_the_database_connection_requires_tls(pipeline):
+    assert pipeline['jobs']['run']['env']['PGSSLMODE'] == 'require'

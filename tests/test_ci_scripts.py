@@ -28,18 +28,20 @@ RULE = 'gha-49-1'
 # get: prints the next line of $AZ_LISTS (the last line repeats), or fails.
 # delete: fails when the rule name is in $AZ_DELETE_FAIL (space separated).
 AZ_STUB = r"""#!/usr/bin/env bash
-method=""; url=""; body=""
+method=""; url=""; body=""; query=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --method) method="$2"; shift ;;
     --url) url="$2"; shift ;;
     --body) body="$2"; shift ;;
+    --query) query="$2"; shift ;;
   esac
   shift
 done
 case "$method" in
   get)
     echo "GET $url" >>"$AZ_LOG"
+    echo "QUERY $query" >>"$AZ_LOG"
     [ "${AZ_LIST_FAIL:-}" = 1 ] && exit 1
     n=$(cat "$AZ_COUNTER" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" >"$AZ_COUNTER"
     total=$(wc -l <"$AZ_LISTS")
@@ -66,11 +68,16 @@ exit "${CURL_RC:-0}"
 """
 
 
+SLEEP_STUB = r"""#!/usr/bin/env bash
+echo "SLEEP $*" >>"$AZ_LOG"
+"""
+
+
 @pytest.fixture
 def sandbox(tmp_path):
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
-    for name, text in (('az', AZ_STUB), ('curl', CURL_STUB)):
+    for name, text in (('az', AZ_STUB), ('curl', CURL_STUB), ('sleep', SLEEP_STUB)):
         path = bin_dir / name
         path.write_text(text)
         path.chmod(0o755)
@@ -78,7 +85,7 @@ def sandbox(tmp_path):
     return tmp_path
 
 
-def run_script(sandbox: Path, command: str, lists='', **extra):
+def run_script(sandbox: Path, command: str, lists='', cwd=None, **extra):
     (sandbox / 'lists').write_text(lists)
     (sandbox / 'counter').unlink(missing_ok=True)
     (sandbox / 'az.log').write_text('')
@@ -101,6 +108,7 @@ def run_script(sandbox: Path, command: str, lists='', **extra):
         capture_output=True,
         text=True,
         timeout=60,
+        cwd=cwd,
     )
     log = (sandbox / 'az.log').read_text().splitlines()
     return done, log
@@ -249,3 +257,40 @@ def test_unknown_command_and_missing_env_fail(sandbox):
     assert done.returncode == 2
     done, _ = run_script(sandbox, 'close', RULE_NAME='')
     assert done.returncode != 0
+
+
+# ---- gaps found by the mutation check ---------------------------------------
+
+
+def test_cleanup_only_asks_for_rules_named_gha(sandbox):
+    # Without the filter, clean-up would delete every firewall rule on the server.
+    done, log = run_script(sandbox, 'cleanup', lists='gha-1-1\n')
+    assert done.returncode == 0
+    assert "QUERY value[?starts_with(name,'gha-')].name" in log
+
+
+def test_cleanup_ignores_carriage_returns_in_names(sandbox):
+    done, log = run_script(sandbox, 'cleanup', lists='gha-1-1\r,gha-2-1\r\n')
+    assert done.returncode == 0
+    assert calls(log, 'DELETE') == [
+        f'DELETE {URL}/{name}?api-version=2024-08-01' for name in ('gha-1-1', 'gha-2-1')
+    ]
+
+
+def test_close_waits_between_tries_for_the_poll_time(sandbox):
+    done, log = run_script(
+        sandbox, 'close', lists=f'{RULE}\n', FIREWALL_POLL_SECONDS='7', FIREWALL_POLL_TRIES='3'
+    )
+    assert done.returncode == 1
+    # 3 tries: it sleeps between them, not after the last one.
+    assert [line for line in log if line.startswith('SLEEP ')] == ['SLEEP 7'] * 2
+
+
+def test_open_ignores_python_modules_in_the_working_directory(sandbox, tmp_path):
+    # `python3 -I` must not import a planted ipaddress.py from the runner's cwd.
+    work = tmp_path / 'work'
+    work.mkdir()
+    (work / 'ipaddress.py').write_text('raise SystemExit(0)\n')
+    done, log = run_script(sandbox, 'open', cwd=work, CURL_REPLY='10.0.0.1')
+    assert done.returncode == 1
+    assert calls(log, 'PUT') == []
