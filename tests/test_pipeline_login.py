@@ -899,9 +899,10 @@ def pipeline_cli(w, *args, user, password):
 
 
 def marker(w):
-    return w.superuser.execute(
+    row = w.superuser.execute(
         "SELECT obj_description(oid, 'pg_namespace') FROM pg_namespace WHERE nspname = 'ops'"
-    ).fetchone()[0]
+    ).fetchone()
+    return row[0] if row else None
 
 
 JOBS = (('migrate',), ('run', '--fail-on-purpose'), ('backfill', '--start', '2026-01-01',
@@ -1028,7 +1029,7 @@ def test_rotate_cuts_the_old_sessions_and_sets_the_password_in_the_right_order(s
     steps = [i for i, q in enumerate(log) if 'ALTER ROLE' in q or 'pg_terminate_backend' in q]
     kinds = [('NOLOGIN' if 'NOLOGIN' in log[i] else 'LOGIN' if ' LOGIN' in log[i]
               else 'PASSWORD' if 'PASSWORD' in log[i] else 'KILL') for i in steps]
-    assert kinds == ['NOLOGIN', 'KILL', 'PASSWORD', 'LOGIN'], log
+    assert kinds == ['NOLOGIN', 'KILL', 'PASSWORD', 'LOGIN', 'KILL'], log  # last: after COMMIT
     with pytest.raises(psycopg.Error):
         old_session.execute('SELECT 1')  # the old session is gone
     with pytest.raises(psycopg.OperationalError):
@@ -1193,3 +1194,74 @@ def test_a_lost_connection_does_not_claim_that_nothing_changed(stage, capsys):
     err = capsys.readouterr().err
     assert 'may have committed' in err and '--check' in err
     assert 'Nothing was changed' not in err
+
+
+# ------------------------------------------- loop-back 2: new server, rotate race, more guards
+
+
+def test_on_a_new_server_the_switch_creates_ops_and_the_guard_is_on(world, capsys):
+    """R1: the switch runs before any migration, so there is no ops schema to put the marker on."""
+    w = world
+    assert marker(w) is None and w.superuser.execute(
+        "SELECT 1 FROM pg_namespace WHERE nspname = 'ops'").fetchone() is None
+    assert w.setup() == 0
+    assert marker(w) == f'gridpipe-login={w.login}'
+    assert w.superuser.execute(
+        "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'ops'"
+    ).fetchone()[0] == w.login
+    capsys.readouterr()
+    assert pipeline_cli(w, 'migrate', user=w.admin, password=ADMIN_PASSWORD) == 2
+    assert w.login in capsys.readouterr().err
+    assert pipeline_cli(w, 'migrate', user=w.login, password=w.login_password()) == 0
+
+
+def test_a_repair_on_a_database_without_ops_also_turns_the_guard_on(world):
+    w = world
+    assert w.setup() == 0
+    w.superuser.execute('DROP SCHEMA ops')
+    assert w.setup() == 0
+    assert marker(w) == f'gridpipe-login={w.login}'
+
+
+def test_set_github_login_says_guard_on_only_when_it_is(world, tmp_path, monkeypatch, capsys):
+    w = world
+    assert w.setup() == 0
+    w.superuser.execute('DROP SCHEMA ops')  # nothing to put the marker on
+    FakeGh(tmp_path, monkeypatch)
+    capsys.readouterr()
+    code = pipeline_cli(w, '--env-file', str(w.out), 'set-github-login', '--to', 'pipeline',
+                        user=w.login, password=w.login_password())
+    seen = capsys.readouterr()
+    assert code == 1
+    assert 'guard is on' not in seen.out and 'run-time guard' in seen.err
+
+
+@pytest.mark.parametrize('job', [('status', '--out', 'X'), ('record-dbt-results', 'X.json')],
+                         ids=lambda j: j[0])
+def test_status_and_record_dbt_results_are_guarded_too(stage, capsys, tmp_path, job):
+    w = stage
+    assert w.setup() == 0
+    capsys.readouterr()
+    job = tuple(str(tmp_path / a) if a == 'X' else a for a in job)
+    assert pipeline_cli(w, *job, user=w.admin, password=ADMIN_PASSWORD) == 2
+    assert 'pipeline login' in capsys.readouterr().err
+
+
+def test_a_session_opened_during_the_rotation_is_cut_after_the_commit(stage):
+    """R2: a connection made after the in-transaction cut, before the COMMIT, used the old
+    password and sees the old state. The cut is repeated after the COMMIT."""
+    w = stage
+    assert w.setup() == 0
+    old_password = w.login_password()
+    sneaked = []
+    real = dblogin._write_private  # runs inside the transaction, after the first cut
+
+    def sneak(path, text):
+        real(path, text)
+        sneaked.append(w.connect(w.login, old_password))  # NOLOGIN is not visible yet
+
+    w.monkeypatch.setattr(dblogin, '_write_private', sneak)
+    assert w.setup('--rotate', close=False) == 0
+    assert sneaked
+    with pytest.raises(psycopg.Error):
+        sneaked[0].execute('SELECT 1')

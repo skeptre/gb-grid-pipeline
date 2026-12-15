@@ -42,13 +42,21 @@ def _connect(values: dict[str, str]) -> psycopg.Connection:
 
 
 def _update_marker(values: dict[str, str], to: str, signed_in: str) -> str | None:
-    """Write (to pipeline) or clear (to admin) the run-time guard. Returns an error or None."""
+    """Write (to pipeline) or clear (to admin) the run-time guard, then read it back.
+
+    Returns an error text, or None when the marker is what it should be.
+    """
     try:
         with _connect(values) as conn:
             if to == 'pipeline':
-                db.set_login_marker(conn, signed_in)
+                if not db.set_login_marker(conn, signed_in):
+                    return 'there is no ops schema; run setup-pipeline-login first'
+                wanted = signed_in
             else:
                 db.clear_login_marker(conn)
+                wanted = None
+            if db.read_login_marker(conn) != wanted:
+                return 'the marker read back is not what was written'
     except psycopg.Error as exc:
         return type(exc).__name__ + ': ' + (str(exc).strip().splitlines() or [''])[0]
     return None

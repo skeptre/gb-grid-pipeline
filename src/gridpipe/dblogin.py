@@ -57,6 +57,10 @@ _SEQUENCE_KIND = 'S'
 _SCRAM = b'scram-sha-256'
 
 PIN_SEARCH_PATH = 'SET search_path = pg_catalog, pg_temp'
+_TERMINATE_LOGIN = (
+    'SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity '
+    'WHERE usename = %s AND pid <> pg_catalog.pg_backend_pid()'
+)
 MODES = ('switch', 'rehearse', 'check', 'rotate', 'undo')
 
 
@@ -536,6 +540,18 @@ def _undo(conn, admin: str, login: str, log, *, repo: str, force: bool) -> int:
     return 0
 
 
+def _turn_guard_on(conn, login: str, log) -> None:
+    """Write the run-time marker, and read it back. On a new server `ops` does not exist yet
+    (the switch runs before the first migration), so create it, owned by the login."""
+    if not conn.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'ops'").fetchone():
+        _execute(
+            conn, sql.SQL('CREATE SCHEMA ops AUTHORIZATION {}').format(sql.Identifier(login)),
+            log=log,
+        )
+    if not db.set_login_marker(conn, login) or db.read_login_marker(conn) != login:
+        raise SetupError('the run-time guard could not be written (COMMENT ON SCHEMA ops)')
+
+
 def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
     rehearse = mode == 'rehearse'
     exists = _role_exists(conn, login)
@@ -567,12 +583,7 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
             if mode == 'rotate':
                 # L1: no session may keep the old password, or open one during the change.
                 _execute(conn, sql.SQL('ALTER ROLE {} NOLOGIN').format(ident), log=log)
-                _execute(
-                    conn,
-                    'SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity '
-                    'WHERE usename = %s AND pid <> pg_catalog.pg_backend_pid()',
-                    (login,), log=log,
-                )
+                _execute(conn, _TERMINATE_LOGIN, (login,), log=log)
             if password:
                 # The server gets the SCRAM verifier, never the clear text.
                 verifier = conn.pgconn.encrypt_password(password.encode(), login.encode(), _SCRAM)
@@ -605,7 +616,7 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
                 )
             _say(f'verify: 0 objects not owned by {login} ({len(moves)} moved)')
             # M3: from now on a run that signs in as anyone else is refused
-            db.set_login_marker(conn, login)
+            _turn_guard_on(conn, login, log)
             _close_public(conn, admin, log, rehearse=rehearse)
             if rehearse:
                 _smoke_test(conn, login, log)
@@ -631,6 +642,14 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
     if rehearse:
         _say('rehearsal OK, rolled back. Nothing was changed.')
         return 0
+    if mode == 'rotate':
+        # A session opened after the cut inside the transaction, before the COMMIT, still used
+        # the old password. Cut again now that the new state is visible to everyone.
+        try:
+            _execute(conn, _TERMINATE_LOGIN, (login,), log=log)
+        except psycopg.Error as exc:
+            print(f'warning: could not end the login\'s last sessions ({_message(exc)}). '
+                  'Run --rotate again.', file=sys.stderr)
     if not password:
         _say(f'repair done: {login} owns everything again. Its password is unchanged.')
         return 0

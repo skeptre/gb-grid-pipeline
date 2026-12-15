@@ -27,6 +27,9 @@ def roles(clean_db, tmp_path, monkeypatch):
             clean_db.execute(f'DROP ROLE "{name}"')
     clean_db.execute(f'CREATE ROLE "{admin}" LOGIN CREATEROLE PASSWORD \'{ADMIN_PASSWORD}\'')
     clean_db.execute(f'CREATE ROLE "{login}" LOGIN PASSWORD \'{LOGIN_PASSWORD}\'')
+    # what the setup leaves behind: ops owned by the login, which the admin reaches by membership
+    clean_db.execute(f'GRANT "{login}" TO "{admin}"')
+    clean_db.execute(f'CREATE SCHEMA IF NOT EXISTS ops AUTHORIZATION "{login}"')
 
     def env_file(name, user, password):
         path = tmp_path / name
@@ -46,6 +49,7 @@ def roles(clean_db, tmp_path, monkeypatch):
         'admin_file': env_file('admin.env', admin, ADMIN_PASSWORD),
         'login_file': env_file('login.env', login, LOGIN_PASSWORD),
     }
+    clean_db.execute('DROP SCHEMA IF EXISTS ops CASCADE')
     clean_db.execute(f'DROP ROLE "{login}"')
     clean_db.execute(f'DROP ROLE "{admin}"')
 

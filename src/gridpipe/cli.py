@@ -205,8 +205,7 @@ def _run_database_command(args, settings) -> int:
     from gridpipe import dbt_results, ingest, status
 
     with db.connect() as conn:
-        if args.command in ('run', 'backfill', 'replay'):
-            db.check_pipeline_login(conn)  # before the switch this does nothing
+        db.check_pipeline_login(conn)  # before the switch this does nothing
         if args.command == 'migrate':
             applied = db.apply_migrations(conn)
             print(f'applied: {applied}' if applied else 'schema is up to date')
