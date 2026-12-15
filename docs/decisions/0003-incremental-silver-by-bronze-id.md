@@ -1,5 +1,7 @@
 # 0003. Silver loads only new rows, picked by bronze id
 
+> **Updated by [0007](0007-versions-ordered-by-fetch-time.md).** "Newest" now means the newest `fetched_at`, not the highest `id`. A run still starts from keys with a bronze `id` above silver's highest `_bronze_id`, but picks each key's newest version with a lookup by `fetched_at`, so a replay of an old file cannot replace a newer value.
+
 **Status:** accepted, 13 Dec 2026
 
 ## Decision

@@ -121,10 +121,54 @@ FROM ops.quarantine GROUP BY reason ORDER BY count(*) DESC;
 | `bad_type:<name>` | A field has a new type (for example text instead of a number) |
 | `period_out_of_range` / `period_time_mismatch` | Settlement period does not fit the UK clock rules for that date |
 | `implausible_value:frequency_hz` | Frequency outside 45-55 Hz, which a working grid never shows |
+| `duplicate_key` | One response held the same key twice with different values. Every copy is set aside and the key keeps its previous version. Look at the raw response to see which value is right |
 
 Fix the parser, then load the saved raw responses again. Nothing was lost:
 every response is kept in Blob Storage under `raw/<source>/<yyyy>/<mm>/<dd>/`.
-Download the files and run `gridpipe replay --source <source> FILE...`.
+
+**Replay.** The file name shows when the response was fetched
+(`hhmmss_<start>_<end>.json.gz`), and `gridpipe replay` reads that time from
+the path. So download with the folders kept, and give the folder:
+
+```powershell
+az storage blob download-batch --account-name <acct> --auth-mode login --source raw --destination .\raw-copy --pattern "fuelhh/2026/12/09/*"
+uv run gridpipe --env-file .env.azure replay --source fuelhh .\raw-copy\fuelhh\2026\12\09
+```
+
+- A folder is searched for `*.json` and `*.json.gz`.
+- A file whose path does not show the time (for example a sample copied out
+  of its folder) is refused. For **one** such file, give the time yourself:
+  `replay --source fuelhh --fetched-at 2026-12-09T01:17:05Z FILE`.
+  `--fetched-at` is refused with more than one file, or with a path that
+  already shows the time.
+- Replay when no pipeline run is in progress (check the Actions tab).
+- **After any replay, run a backfill of the UK days the replayed data
+  covers** (Actions → Pipeline → Run workflow, `backfill_start` and
+  `backfill_end`). A replay can bring back an older value: if the API
+  returned A, then B, then A again, and the B file is replayed, B becomes
+  the newest version until the next real fetch sees A. The backfill fetches
+  the days again and puts it right. For carbon forecasts the data covers up
+  to 4 days after the fetch day. For wind forecasts (WINDFOR) the days follow
+  `publish_time`, because that is what is requested.
+
+## Undo the fetch-time change
+
+Only if the change that added `fetched_at` (migration V004) has to be rolled
+back. A code revert alone is not enough: the old code does not write
+`fetched_at`, which cannot be empty, so every load would fail. In this order:
+
+1. Make sure no pipeline run is in progress, or disable the workflow
+   (Actions → Pipeline → Disable).
+2. With the settings from `.env.azure`:
+   `psql -v ON_ERROR_STOP=1 --single-transaction -f scripts/undo_v004.sql`.
+   It refuses unless V004 is the newest migration. Where the same value is
+   stored more than once (A, B, A) it keeps the newest row by id and copies
+   the others to `ops.undo_v004_removed`.
+3. Merge the revert of the code change.
+4. Enable the workflow again.
+5. Last resort: Azure point-in-time restore to before the merge (kept for 7
+   days). It creates a new server, so `PGHOST` changes. Data after that point
+   comes back with a backfill; the raw responses are also in Blob Storage.
 
 ## The status page says "No update for N hours"
 
