@@ -80,25 +80,61 @@ the region is barred.
 | Identity | Entra app `gh-gb-grid-pipeline` with a federated credential for `master` | GitHub Actions signs in with a short-lived token. No client secret exists |
 | Admin password | 32 random characters, made on your machine, new on every run | Never printed, never committed. Goes to the server and to `.env.azure` only, never to GitHub |
 | Bicep deploy | Storage account, container `raw`, PostgreSQL 16 server, database `gb_grid`, a firewall rule for your IP, roles | Defined in `infra/main.bicep`, so the whole setup can be rebuilt |
-| `.env.azure` | Connection details for your machine (git-ignored) | Lets you run the pipeline or `psql` locally against Azure |
+| `.env.azure` | Admin connection details for your machine (git-ignored) | For read-only looks and the admin-only commands. After the switch (section 5), anything that writes uses `.env.pipeline`, and the guard refuses the admin login |
 | GitHub | 3 secrets and 5 variables on the repository | What the hourly workflow reads. Not the database login (next section) |
 
-Running the script again is safe for the pipeline. It updates what exists. The
-admin gets a new password, written only to `.env.azure`; the pipeline's own
-login is not touched. If GitHub still holds the admin (the switch below is not
-done, or was rolled back), the script stops and asks before it changes the
-admin password, because the hourly run would keep the old one.
+### Running the script again
+
+A re-run is safe for the pipeline. It does not touch the pipeline's own
+database login (`gridpipe`) that GitHub holds. Each run:
+
+- gives the admin a new password on the server. The admin gets a new password, written only to `.env.azure`.
+  It never goes to GitHub, and it is not printed;
+- sets the 3 secrets and 5 variables in the table above again (never
+  `PGUSER` or `PGPASSWORD`), if `gh` is installed and signed in. If not, it
+  only prints them: add them by hand at the address it prints (there is no
+  database password among them). Read the end of the output to see which
+  case you got;
+- makes old copies of `.env.azure` stop working. A run in progress is not
+  affected, because the workflow uses the pipeline login.
+
+**When it asks first.** If a server exists, the script looks at GitHub's
+`PGUSER`. It goes on without asking only when that is a login other than the
+admin. If `PGUSER` is the admin (the switch below was not done, or was rolled
+back), or `gh` cannot read it, it prints a warning and asks "Run it anyway?
+(y/N)". Say `n` and nothing is changed. The reason: GitHub would keep the old
+admin password, and the hourly run would fail. Do the switch first (section
+5), or put GitHub back in line with `set-github-login --to admin`
+(workflow disabled; see [RUNBOOK](RUNBOOK.md#switch-to-the-pipeline-login)).
+
+**Good reasons to run it:**
+
+- To rotate the admin password after the switch: step 9 of the
+  [RUNBOOK switch procedure](RUNBOOK.md#switch-to-the-pipeline-login) says to
+  do this once, after the first green automatic hourly run.
+- To repair something (a lost role, the federated credential, a renamed repo).
+
+Do not run it just to be safe. Check the Actions tab first: no run in progress.
 
 ### Budget alert (after you upgrade)
 
+To add the budget alone, without touching the password, secrets or
+variables, run the same two calls the script makes:
+
 ```powershell
-.\infra\deploy.ps1 -BudgetEmail you@example.com
+az provider register --namespace Microsoft.Consumption --wait
+az deployment group create --resource-group rg-gb-grid --name gb-grid-budget `
+    --template-file infra/budget.bicep `
+    --parameters budgetContactEmail=you@example.com budgetAmount=5
 ```
 
 Adds a monthly budget of 5 (in your subscription's currency). Azure emails
 you at 50% actual spend and when the forecast passes 100%. A budget alerts; it
 does not stop spending. Free-trial subscriptions often refuse budgets: the
-script then prints a warning and carries on. Run it again after upgrading.
+command then fails with an error. Run it again after upgrading.
+
+(The script's `-BudgetEmail` option also does everything the script does,
+including the new password.)
 
 ### What the pipeline identity may do
 
@@ -160,11 +196,23 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
 1. **First run, empty fields.** Loads the last 9 days of every source and
    builds the models (9 days is what the data checks look at, so the first
    run can pass on its own). About 5 minutes.
-2. **History (backfill).** Run it again with:
-   - `backfill_start` = `2026-01-01`, `sources` = `fuelhh,demand,windfor,carbon_regional`
-     (covers both 2026 clock changes)
-   - then `backfill_start` = 30 days ago, `sources` = `freq`
-     (15-second data is large, so only a month)
+2. **History (backfill).** Run it again, one month at a time. Start the
+   next month only after the previous run has finished green. Do not queue
+   several at once: GitHub keeps only one waiting run and cancels the older
+   one.
+   - `backfill_start` = `2026-01-01`, `backfill_end` = `2026-01-31`,
+     `sources` = `fuelhh,demand,windfor,carbon_regional`. Then the next month,
+     and so on, up to yesterday. Starting on 2026-01-01 covers both 2026
+     clock changes.
+   - `freq` separately: `sources` = `freq`. Start with 7 days
+     (`backfill_start` = 7 days ago), then do up to 30 days ago
+     (15-second data is large, so only a month).
+
+   Why months: the workflow signs in to Azure once, and that sign-in lasts
+   about an hour (an assumption, not measured). After that, saving raw files
+   may fail. Time the first month. If it takes more than about an hour, use
+   half-months. For `freq`, start with 7 days to time it, then size the
+   rest by that.
 
    Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the
    gold tables in full at the end.
@@ -181,7 +229,7 @@ freshness` → close the firewall.
 - After upgrading, the free amounts continue for 12 months from sign-up:
   750 hours a month of a B1ms PostgreSQL server with 32 GB of storage, and
   5 GB of LRS hot blob storage. This project uses one B1ms server, 32 GB with
-  auto-grow off, and well under 1 GB of blobs.
+  auto-grow off, and about 1.5 GB of blobs a year (estimate). The free amount is 5 GB.
 - **After 12 months the same resources are billed.** Set a reminder for
   month 11 and run the teardown script, or accept the cost. If you keep it,
   change the budget alert before month 13
@@ -203,12 +251,12 @@ freshness` → close the firewall.
 | --- | --- | --- |
 | "PostgreSQL is restricted in uksouth" | New subscriptions cannot create PostgreSQL in every region | Run again with `-PostgresLocation ukwest` (or another open region) |
 | Deploy fails on a role assignment with "does not exist" | The new identity or custom role has not reached every Azure directory server yet | Wait a minute and run the script again |
-| Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again: it registers both subject formats. Run the workflow from `master` |
+| Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again (read [Running the script again](#running-the-script-again) first): it registers both subject formats. Run the workflow from `master` |
 | Workflow fails at "Wait for the database" | The server is stopped, or the firewall rule was not created | Start the server; read the firewall step |
-| "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run again with `-BudgetEmail` after upgrading |
+| "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run the budget command in "Budget alert" above after upgrading |
 | `deploy.ps1` stops with "A server already exists ..." | GitHub's `PGUSER` is the admin, or `gh` could not read it | If the switch is not done, do it first (section 5). Otherwise check `gh auth status` and answer y |
 | A run fails with "permission denied for ..." or "must be owner of ..." | An object was made by the admin, not the pipeline login | [RUNBOOK](RUNBOOK.md#a-run-fails-with-permission-denied-for--or-must-be-owner-of-): run `setup-pipeline-login` without flags |
-| Local connection refused | Your public IP changed | Run `deploy.ps1` again, or edit the `deployer` rule in the portal (server → Networking) |
+| Local connection refused | Your public IP changed | Update the `deployer` rule: `az postgres flexible-server firewall-rule update -g rg-gb-grid -s <server> -n deployer --start-ip-address <ip> --end-ip-address <ip>`, or edit it in the portal (server → Networking). `<server>` is the first part of `PGHOST` in `.env.azure`. `<ip>` is your public IP, for example from `curl https://api.ipify.org`. If the `deployer` rule does not exist, use `create` with the same flags. Do not run `deploy.ps1` for this |
 
 ## Teardown
 

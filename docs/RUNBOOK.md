@@ -8,6 +8,7 @@ flowchart TD
     A["Issue: Pipeline failing since ..."] --> B["Open the run log<br/>(link in the issue)"]
     B --> C{"Which step is red?"}
     C -->|"Sign in / firewall /<br/>Wait for the database"| D["Azure side:<br/>see 'Database unreachable'"]
+    C -->|"Apply database<br/>migrations"| M["A refusal or a lock:<br/>see 'Apply database migrations is red'"]
     C -->|"Load new data"| E["An API or a parser:<br/>see 'A source failed'"]
     C -->|"Build and test<br/>the models"| F["A data test failed:<br/>see 'Data test failed'"]
     C -->|"Check data freshness"| G["No new rows for hours:<br/>see 'Stale data'"]
@@ -15,15 +16,18 @@ flowchart TD
 
 The alert is one GitHub issue with the label `pipeline-failure`, assigned
 to the repository owner. Later failures add comments to it. The next
-successful run closes it, so a closed issue means it recovered by itself.
+successful normal run closes it (a backfill does not), so a closed issue
+means a later run worked. After
+"no new data for 14 days", a backfill may still be needed.
 
 Useful queries (connect with the settings in `.env.pipeline`). **Every query and
 command in this runbook uses `.env.pipeline`, the pipeline's own login**, so the
 objects it makes belong to the login that the hourly run uses. The only two
 exceptions are `setup-pipeline-login` and `set-github-login --to admin`: they
-need the admin. Why this matters: anything the admin creates on the login's
-tables (a trigger, a function) would run with the admin's rights the next time
-the admin touches those tables (see ADR 0009). Before the switch (see "Switch
+need the admin. Why this matters: the login owns the tables, so a trigger or
+function it adds there would run with the admin's rights the next time the
+admin touches those tables (see ADR 0009). That is why admin work on them goes
+through `.env.pipeline`. Before the switch (see "Switch
 to the pipeline login") that file does not exist yet. Until then, read with
 `.env.azure` and write nothing; the setup repairs anything the admin made.
 
@@ -76,7 +80,11 @@ If a source has had **no new data for 14 days** (its watermark is older than
 14 days), the run fails with `no new data for 14 days: the feed may be down or
 the pipeline did not run; if data is missing, run gridpipe backfill`. A normal run only goes back
 14 days. Run the workflow by hand with `backfill_start` / `backfill_end` set
-to the missing dates and `sources` set to that source. Known limit: this
+to the missing dates (about one month per run; `freq` on its own) and
+`sources` set to that source. Start the next run only after the previous one
+finished green; GitHub keeps only one waiting run. The Azure sign-in in a
+run lasts about an hour (assumption), and after that saving raw files may
+fail. Known limit: this
 alert closes itself on the next good run, also when a backfill is still
 needed. An outage of 7 to 14 days loses nothing, because everything since the
 watermark is fetched.
@@ -85,6 +93,18 @@ watermark is fetched.
 response. Download one response, compare it with the recorded sample in
 `tests/fixtures/`, and update the parser in `src/gridpipe/sources/`.
 
+## Apply database migrations is red
+
+**You see:** red at "Apply database migrations". The steps after it (load, dbt,
+freshness, status) are skipped. Read the last lines of the step's log. Three
+causes:
+
+| Message | Meaning | Fix |
+| --- | --- | --- |
+| `error: this database now belongs to the pipeline login ...` (exit code 2) | The run-time guard. The run signed in as someone other than the pipeline login, or as a login that can create roles. Usually a GitHub secret or variable was put back by hand, or `deploy.ps1` was run while GitHub held the admin | See [The run-time guard](#the-run-time-guard). Do not edit the comment by hand. Run `set-github-login --to pipeline` (workflow disabled), or go back on purpose |
+| `bronze is large; disable the Pipeline workflow and run the migration from your computer` | The V004 size guard (more than 1,500,000 bronze rows) | [A large bronze](#a-large-bronze) |
+| A lock timeout (`lock timeout` or `canceling statement due to lock timeout`) in V005 | Something held a lock on `ops.quarantine` for 30 seconds. Nothing was changed | Wait for the next hourly run. If it repeats, check that no laptop run or `psql` session is open, then see [Before and after merging the quarantine change (V005)](#before-and-after-merging-the-quarantine-change-v005) |
+
 ## Database unreachable
 
 **You see:** red at "Sign in to Azure", "Open the database firewall" or
@@ -92,8 +112,8 @@ response. Download one response, compare it with the recorded sample in
 
 | Step | Likely cause | Fix |
 | --- | --- | --- |
-| Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed |
-| Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again (safe to repeat) |
+| Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed (read [Running the script again](AZURE_SETUP.md#running-the-script-again) first) |
+| Open the database firewall | The identity lost its role, or the server is gone | Add the role back in the portal: server → Access control (IAM) → Add role assignment → the custom role whose name starts with "GB Grid Firewall Operator" → the app `gh-gb-grid-pipeline`. For the blob role, do the same on the storage account with "Storage Blob Data Contributor". If the server is gone, run `infra/deploy.ps1` (last resort; it makes a new password). Read [Running the script again](AZURE_SETUP.md#running-the-script-again) first |
 | Open the database firewall | `not a public IPv4 address` | The IP lookup (ipify) gave a bad reply. Re-run the workflow |
 | Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
 
@@ -242,7 +262,7 @@ uv run gridpipe --env-file .env.pipeline replay --source fuelhh .\raw-copy\fuelh
   call, out of time order, can leave an older value newest. Give the files in
   one call (or one folder) and they are sorted for you.
 
-## Before and after merging the fetch-time change (PR 1b)
+## Before and after merging the fetch-time change (#13)
 
 This change adds a column to every bronze row (migration V004). It is the one
 change here that cannot simply be reverted, and its cost grows with the data.
@@ -512,9 +532,9 @@ To get an email when runs stop altogether, set the secret
 - **Free trial:** upgrade the Azure subscription to pay-as-you-go within 30
   days of sign-up, or Azure switches it off. Free amounts continue for 12
   months after that.
-- **Budget alert:** after upgrading, run `infra/deploy.ps1 -BudgetEmail you@example.com`.
+- **Budget alert:** after upgrading, run the budget command in [AZURE_SETUP.md](AZURE_SETUP.md#budget-alert-after-you-upgrade)
   (amount 5, an email at 50% actual and at 100% forecast: right for the free
-  year, when the normal bill is 0).
+  year, when the normal bill is 0). Do not use `deploy.ps1` for this: it makes a new admin password.
 - **Month 11:** decide whether to keep it running (billed from month 13) or
   run `infra/teardown.ps1`.
 - **Month 13:** change the budget, or it emails every month
@@ -522,8 +542,9 @@ To get an email when runs stop altogether, set the secret
 
 ## Switch to the pipeline login
 
-Do this when PR 3 and PR 6 are merged to master and one scheduled run after
-that merge is green. Not before: until then master's old `deploy.ps1` and
+Do this when #12, #13, #14, #15, #17, #18, #19 and #20 are merged to master
+and one automatic hourly run after that merge is green (scheduled, or started
+by the Cloudflare fallback in #16). Not before: until then master's old `deploy.ps1` and
 docs are live, and one run of that old script would quietly put the admin
 password back into GitHub. (The owner decided this order on 15 Dec 2026.)
 
@@ -535,7 +556,7 @@ variables on purpose; only the passwords are secret.
 
 About 20 minutes. Check first:
 
-- The last scheduled run is green. If not, you cannot tell a login fault from
+- The last automatic hourly run is green. If not, you cannot tell a login fault from
   an old fault.
 - No backfill or hand-run migration is pending, and nothing was merged to
   master in the last hour (so a red run points at one change).
@@ -573,11 +594,11 @@ window" above). From a checkout of master:
    gh workflow enable pipeline.yml --repo skeptre/gb-grid-pipeline
    gh workflow run pipeline.yml --repo skeptre/gb-grid-pipeline
    ```
-   It must be green, and so must the next scheduled run. Then
+   It must be green, and so must the next automatic hourly run. Then
    `uv run gridpipe --env-file .env.azure setup-pipeline-login --check` must exit 0 (no drift).
 8. From now on, every command that writes uses `.env.pipeline`.
-9. **On the day of the switch, after the first green scheduled run**, re-run
-   `.\infra\deploy.ps1` from master (with PR 6 merged). Until then the admin
+9. **On the day of the switch, after the first green automatic hourly run**, re-run
+   `.\infra\deploy.ps1` from master (with #19 merged). Until then the admin
    password that GitHub used to hold is still valid (GitHub keeps no history of
    a secret, but anyone who saw it, or a log or copy of it, still has it). The
    re-run gives the admin a new password, written only to `.env.azure`. Check that it does not stop at the guard, that
@@ -588,7 +609,7 @@ window" above). From a checkout of master:
 ### The run-time guard
 
 After the switch, `COMMENT ON SCHEMA ops` holds `gridpipe-login=<name>`. Every
-`migrate`, `run`, `backfill` and `replay` first reads it. A run that signs in as
+`migrate`, `run`, `backfill`, `replay`, `status` and `record-dbt-results` first reads it. A run that signs in as
 anyone else (for example the admin, because a GitHub secret was put back by
 hand), or as a role that can create roles, stops at once with exit code 2 and a
 message. Before the switch there is no marker and nothing changes. The setup

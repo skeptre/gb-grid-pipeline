@@ -49,8 +49,8 @@ def test_the_shell_loader_and_the_undo_steps_use_the_pipeline_file():
 def test_the_owner_procedure_starts_with_when_to_do_it():
     text = section(RUNBOOK, 'Switch to the pipeline login')
     first = text[:400]
-    assert 'PR 3 and PR 6 are merged to master' in first
-    assert 'one scheduled run' in first and 'green' in first
+    assert '#17, #18, #19 and #20 are merged to master' in first
+    assert 'one automatic hourly run' in first and 'green' in first
     for step in (
         '--check', '--rehearse', 'rehearsal OK, rolled back', 'set-github-login --to pipeline',
         'gh workflow disable pipeline.yml', 'gh workflow enable pipeline.yml',
@@ -60,7 +60,7 @@ def test_the_owner_procedure_starts_with_when_to_do_it():
     assert '''select(.status != "completed")''' in text
     assert 'new window' in text
     assert text.index('--check') < text.index('--rehearse') < text.index('set-github-login')
-    assert 'last scheduled run is green' in text
+    assert 'last automatic hourly run is green' in text
     assert 'No backfill or hand-run migration' in text
 
 
@@ -146,7 +146,7 @@ def test_after_a_leak_the_runbook_says_rotate_never_the_admin():
 def test_the_switch_ends_with_the_admin_password_rotation_after_the_first_green_run():
     switch = section(RUNBOOK, 'Switch to the pipeline login')
     step = re.search(r'9\. (.*?) 10\.', switch).group(1)
-    assert 'On the day of the switch, after the first green scheduled run' in step
+    assert 'On the day of the switch, after the first green automatic hourly run' in step
     assert 're-run `.\\infra\\deploy.ps1` from master' in step
     assert 'new admin password' in step
 

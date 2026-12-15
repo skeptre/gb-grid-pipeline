@@ -66,7 +66,7 @@ word `gridpipe` in every log line.)
   `.env.pipeline`, not the admin file; and after a suspected leak the answer is
   to rotate the password, never to fall back to the admin.
 - **A wrong login in a run.** After the switch, `COMMENT ON SCHEMA ops` holds
-  `gridpipe-login=<name>`, and `migrate`, `run`, `backfill` and `replay` refuse
+  `gridpipe-login=<name>`, and `migrate`, `run`, `backfill`, `replay`, `status` and `record-dbt-results` refuse
   any other login, or a login with CREATEROLE or SUPERUSER. It needs no
   migration and no change under `.github/`. `set-github-login --to admin` and
   `--undo` clear it. It catches mistakes, not an attacker who holds the login:
