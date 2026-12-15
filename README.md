@@ -61,7 +61,7 @@ sequenceDiagram
         GH->>AZ: save raw response to Blob
         GH->>PG: insert new versions, quarantine bad records
     end
-    GH->>PG: dbt build (silver, gold, 40 tests)
+    GH->>PG: dbt build (silver, gold, 44 tests)
     GH->>PG: dbt source freshness
     GH->>GH: status page, alert or recover
     GH->>AZ: close the firewall rule
@@ -98,7 +98,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 75 pytest tests; dbt: 37 data tests + 3 unit tests |
+| Tests | 78 pytest tests; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
@@ -111,11 +111,23 @@ revisions caught, test pass rate). These come from the status page's
 | Records that cannot be parsed (missing field, wrong type, settlement period that breaks UK clock rules, impossible frequency) | ingest → `ops.quarantine` with a reason | no, counted on the status page |
 | Unique keys, not null, value ranges, accepted values | dbt | yes |
 | Generators never negative (interconnectors and pumped storage may be) | dbt | yes |
-| Every day has exactly 46, 48 or 50 half hours | dbt | yes |
+| Every day has exactly 46, 48 or 50 half hours | dbt | warning: the day shows `is_complete = false` |
+| A source is missing more than 4 half hours on one of the last 2 finished UK days (`max_missing_periods_per_day`) | dbt | yes |
+| Every half hour reports as many fuel types as that UK day or the day before | dbt | warning: the day shows `is_complete = false` |
+| Demand is above 0 in every half hour | dbt | warning: the day shows `is_complete = false` |
 | No recent day missing | dbt | yes |
 | A fuel type Elexon adds later | dbt | warning |
 | Frequency outside 49.5–50.5 Hz (a real grid event) | dbt | warning |
 | No new rows for 6 h (wind forecasts 12 h) | dbt source freshness | yes |
+
+Warnings do not fail the run; the status page lists them. A big gap fails
+the run only on the last 2 finished UK days. If Elexon never fills an older
+gap, it stays a warning (and that day stays `is_complete = false`) instead of
+failing every run.
+
+Fuel types are compared with the most reported in one half hour that day or
+the day before, so a fuel type missing two days in a row is flagged on the
+first day only.
 
 Failing dbt tests store their rows in schema `dq_failures`. Every test
 result is kept in `ops.dbt_test_results` for a pass-rate history.
