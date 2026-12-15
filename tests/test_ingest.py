@@ -2,14 +2,14 @@
 recorded responses (httpx.MockTransport). No network is used."""
 import gzip
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
 
 from gridpipe.config import Settings
 from gridpipe.http import make_client
-from gridpipe.ingest import GAP_MESSAGE, get_watermark, replay, run, set_watermark
+from gridpipe.ingest import GAP_MESSAGE, backfill, get_watermark, replay, run, set_watermark
 from gridpipe.storage import LocalStore, fetched_at_from_key
 from gridpipe.timeutil import to_utc_z
 from tests.conftest import FIXTURES
@@ -463,3 +463,50 @@ def test_a_real_error_wins_over_the_gap_message(db_conn, tmp_path, no_waiting):
                  store=LocalStore(tmp_path / 'raw'), conn=db_conn)
     assert 'HTTP 500' in result.errors['freq']
     assert GAP_MESSAGE not in result.errors['freq']
+
+
+# ----------------------------------------------- every run ends with a status
+
+
+def last_run_row(conn):
+    return conn.execute(
+        'SELECT status, finished_at, error_message FROM ops.pipeline_runs '
+        'ORDER BY run_id DESC LIMIT 1'
+    ).fetchone()
+
+
+def interrupt(*args, **kwargs):
+    raise KeyboardInterrupt
+
+
+def test_an_interrupted_run_is_recorded_as_failed(db_conn, tmp_path, monkeypatch):
+    monkeypatch.setattr('gridpipe.ingest.ingest_windows', interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run(Settings(data_dir=tmp_path), now=NOW, client=fake_api(),
+            store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    status, finished_at, message = last_run_row(db_conn)
+    assert status == 'failed' and finished_at is not None
+    assert 'interrupted' in message
+
+
+def test_an_interrupted_backfill_is_recorded_as_failed(db_conn, tmp_path, monkeypatch):
+    monkeypatch.setattr('gridpipe.ingest.ingest_windows', interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        backfill(Settings(data_dir=tmp_path), date(2026, 12, 8), date(2026, 12, 9),
+                 client=fake_api(), store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    status, finished_at, message = last_run_row(db_conn)
+    assert status == 'failed' and finished_at is not None
+    assert 'interrupted' in message
+
+
+def test_an_error_after_loading_does_not_leave_the_run_running(db_conn, tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError('watermark write failed')
+
+    monkeypatch.setattr('gridpipe.ingest.set_watermark', broken)
+    with pytest.raises(RuntimeError):
+        run(Settings(data_dir=tmp_path), now=NOW, client=fake_api(),
+            store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    status, finished_at, message = last_run_row(db_conn)
+    assert status == 'failed' and finished_at is not None
+    assert 'watermark write failed' in message

@@ -90,3 +90,16 @@ def test_revisions_are_counted(db_conn, tmp_path):
 
     fuel = next(s for s in build_status(db_conn, now=NOW)['sources'] if s['name'] == 'fuelhh')
     assert fuel['revised_7d'] == 2
+
+
+def test_a_run_that_has_not_finished_is_reported(db_conn, tmp_path):
+    db_conn.execute(
+        "INSERT INTO ops.pipeline_runs (trigger, status) VALUES ('schedule', 'running')"
+    )
+    status = build_status(db_conn, now=NOW)
+    assert status['last_run']['status'] == 'running'
+
+    write_site(tmp_path / 'site', status)
+    page = (tmp_path / 'site' / 'index.html').read_text(encoding='utf-8')
+    assert page.count("run.status === 'running'") == 1
+    assert 'The last run has not finished.' in page

@@ -21,7 +21,8 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -241,6 +242,31 @@ def ingest_windows(
     return result
 
 
+@contextmanager
+def _recorded_run(conn: psycopg.Connection, trigger: str) -> Iterator[RunResult]:
+    """Record a run, and always end it with a final status.
+
+    Normal end: `success`, or `failed` when there are errors. Any exception,
+    also a cancel (KeyboardInterrupt, which `gridpipe` also raises on SIGTERM):
+    `failed`, with the reason in the run's errors. The exception is raised again.
+    """
+    result = RunResult(run_id=start_run(conn, trigger), status='running')
+    try:
+        yield result
+    except BaseException as exc:
+        result.status = 'failed'
+        if isinstance(exc, Exception):
+            result.errors['run'] = _short_error(exc)
+        else:
+            result.errors['run'] = f'interrupted: {type(exc).__name__}'
+
+        with suppress(Exception):
+            finish_run(conn, result)
+        raise
+    result.status = 'failed' if result.errors else 'success'
+    finish_run(conn, result)
+
+
 def _add(run: RunResult, source_result: SourceResult) -> None:
     run.sources.append(source_result)
     run.rows_fetched += source_result.fetched
@@ -271,40 +297,38 @@ def run(
     store = store or make_store(settings)
     conn = conn or psycopg.connect(autocommit=True)
 
-    result = RunResult(run_id=start_run(conn, trigger), status='running')
-    for name in names:
-        source = SOURCES[name]
-        high_water = get_watermark(conn, name)
-        windows, gap = plan_windows(source, high_water, now)
-        if gap:
-            logger.warning('%s: last loaded %s. %s', name, high_water, GAP_MESSAGE)
-        try:
-            source_result = ingest_windows(
-                conn, client, store, settings, source, result.run_id, windows
-            )
-        except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
-            logger.exception('%s failed', name)
-            source_result = SourceResult(name, error=_short_error(exc))
-        else:
-            if source_result.error is None:
-                # The watermark follows the data actually loaded, never past now.
-                # Forecasts have no progress column: they keep the run time.
-                if source.progress_column is None:
-                    progress = now
-                else:
-                    progress = min(source_result.newest, now) if source_result.newest else None
-                if progress is not None:
-                    set_watermark(conn, name, progress)
-                if gap:
-                    # Only when nothing else went wrong: a real error is reported first.
-                    source_result.error = GAP_MESSAGE
-        source_result.gap = gap
-        _add(result, source_result)
+    with _recorded_run(conn, trigger) as result:
+        for name in names:
+            source = SOURCES[name]
+            high_water = get_watermark(conn, name)
+            windows, gap = plan_windows(source, high_water, now)
+            if gap:
+                logger.warning('%s: last loaded %s. %s', name, high_water, GAP_MESSAGE)
+            try:
+                source_result = ingest_windows(
+                    conn, client, store, settings, source, result.run_id, windows
+                )
+            except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
+                logger.exception('%s failed', name)
+                source_result = SourceResult(name, error=_short_error(exc))
+            else:
+                if source_result.error is None:
+                    # The watermark follows the data actually loaded, never past now.
+                    # Forecasts have no progress column: they keep the run time.
+                    if source.progress_column is None:
+                        progress = now
+                    else:
+                        progress = min(source_result.newest, now) if source_result.newest else None
+                    if progress is not None:
+                        set_watermark(conn, name, progress)
+                    if gap:
+                        # Only when nothing else went wrong: a real error is reported first.
+                        source_result.error = GAP_MESSAGE
+            source_result.gap = gap
+            _add(result, source_result)
 
-    if fail_on_purpose:
-        result.errors['forced'] = 'forced failure (test of the alerting)'
-    result.status = 'failed' if result.errors else 'success'
-    finish_run(conn, result)
+        if fail_on_purpose:
+            result.errors['forced'] = 'forced failure (test of the alerting)'
     return result
 
 
@@ -327,20 +351,18 @@ def backfill(
     conn = conn or psycopg.connect(autocommit=True)
 
     whole_days = Window(london_midnight_utc(start), london_midnight_utc(end + timedelta(days=1)))
-    result = RunResult(run_id=start_run(conn, 'backfill'), status='running')
-    for name in names:
-        source = SOURCES[name]
-        windows = split_window(whole_days, source.max_chunk)
-        try:
-            source_result = ingest_windows(
-                conn, client, store, settings, source, result.run_id, windows
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception('%s failed', name)
-            source_result = SourceResult(name, error=_short_error(exc))
-        _add(result, source_result)
-    result.status = 'failed' if result.errors else 'success'
-    finish_run(conn, result)
+    with _recorded_run(conn, 'backfill') as result:
+        for name in names:
+            source = SOURCES[name]
+            windows = split_window(whole_days, source.max_chunk)
+            try:
+                source_result = ingest_windows(
+                    conn, client, store, settings, source, result.run_id, windows
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.exception('%s failed', name)
+                source_result = SourceResult(name, error=_short_error(exc))
+            _add(result, source_result)
     return result
 
 
