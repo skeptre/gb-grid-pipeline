@@ -43,8 +43,20 @@ project's value is that it shows them.
   fresh page).
 - **Gaps and flagged days are drawn,** from `meta.days`, never filled or dropped. The wind
   forecast error chart keeps the mean of the day, with nothing hidden.
-- **No price until there is a market file.** The page has a slot for prices only when
-  `meta.files` lists market files. Today it shows none.
+- **No price yet.** The page has no price code. When market files exist, it will add a price
+  slot only if `meta.files` lists them (a later change).
+- **The axis starts at the first day with data.** `max(range start, meta.days.first)`: nothing
+  before it is drawn or called missing, the headline says "in the N days since {first}" when
+  the data covers fewer days than the range, and a note says "Data starts {first}". Chart 3
+  and 4 readouts give the number of days used.
+- **One carbon average, and frequency coverage.** GB carbon is the mean of all half hours that
+  exist (today counts up to now). Regional rows of today are left out, because they average
+  the whole day's forecast. Frequency days compare `readings` with half hours x 120; partial
+  days and days with none are marked, never "all day", and seconds are "about" (15-second readings).
+- **Calculations are testable.** They live in `dashboard-core.js` (no DOM, one global), loaded before
+  `dashboard.js` from the same origin, so the CSP is unchanged. node tests run from pytest.
+- **Known limit.** A lasting export failure stays green (see the README). Failing the run after the
+  upload is a workflow change, decided separately.
 - `meta.json` holds no pipeline or dbt state. The page reads `status.json` for the
   verdict, so there is one source of truth.
 

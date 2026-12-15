@@ -127,16 +127,28 @@ Every file carries its own licence text, because a file can be fetched on its ow
 
 ### The dashboard page
 
-`dashboard.html` (with `dashboard.js` and `dashboard.css`, after `status.css`) is a
+`dashboard.html` (with `dashboard-core.js`, `dashboard.js` and `dashboard.css`, after
+`status.css`) is a
 static page next to `index.html`; the masthead of each links to the other. It asks the
 site for `status.json` and `data/*.json` and nothing else (the content security policy is
 the same as the status page's, and there is no inline script or style).
 
 - **Five charts:** the generation mix with demand; wind share over forecast carbon
   intensity on one time axis; carbon intensity by region (ranked); wind forecast error by
-  horizon; time outside 49.8-50.2 Hz. Each has a one-sentence text alternative, a readout
-  for hover, touch and the arrow keys, and a "Show the numbers" table.
+  horizon; time outside 49.8-50.2 Hz. Each has a short text alternative (three or four
+  sentences), a readout for hover, touch and the arrow keys, and a "Show these numbers as a
+  table" table.
 - **Range:** 7, 30 or 90 days (default 30), kept in the address as `#d=7`, `#d=30`, `#d=90`.
+  The axis never starts before the first day that has data (`meta.days.first`), so with
+  3 days of data the 90-day view shows 3 days, a note says "Data starts 13 Dec", and the
+  headline says "in the 3 days since 13 Dec". Only days after that can be "missing".
+- **What the numbers are.** The page's calculations and sentences live in
+  `dashboard-core.js` (no DOM, tested in node: `tests/js/dashboard_core.test.mjs`).
+  GB carbon intensity is one figure everywhere: the mean of all half hours that exist,
+  so today counts up to now. The regional chart leaves today out (its daily rows average
+  the whole day's forecast) and says "finished days". Frequency seconds are "about", from
+  15-second readings; a day whose readings cover less than 99% of its half hours is drawn
+  as partial, a day with none as a gap, and neither is called "all day".
 - **Gaps are drawn, not hidden.** A missing day is a faint band with a dashed stub,
   a day the data checks flagged as incomplete is hatched with a diamond, and today is a
   dashed outline ("so far"). None of them relies on colour alone.
@@ -144,11 +156,17 @@ the same as the status page's, and there is no inline script or style).
   (the export failed: the page shows only that headline until the next good run, with
   no copy of older data); "Dashboard data could not be loaded." (`meta.json` did not
   load); and "Data is being updated. Reload in a minute." on a chart whose file is from a
-  different hour than `meta.json` (the page retries once first). A banner shows the
+  different hour than `meta.json` (the page retries once first). A page whose data
+  is in another format (`schema_version`) or fails to draw shows "Dashboard data could not be
+  loaded." The credit lines always show. A banner shows the
   pipeline verdict when it is a warning or a problem, and "No update for N hours." when the
   data is over 2 hours old.
-- **Prices:** there is no price chart. A slot for one appears only when `meta.files`
-  lists market files; today nothing is shown.
+- **Prices:** there is no price chart and no price code yet. When market files exist
+  (a later change), the page will show a price slot only if `meta.files` lists them.
+- **Limit:** a lasting export failure keeps the run green and opens no issue: only the
+  status page headline (a warning) and a `::warning::` line in the log show it. Failing
+  the run after the page is uploaded needs a workflow change, which is left to a later
+  workflow change that you approve by name.
 - Carbon intensity is always labelled a NESO forecast. Wind share is of
   transmission-metered generation (most solar is not included).
 

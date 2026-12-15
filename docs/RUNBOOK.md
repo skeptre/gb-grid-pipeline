@@ -480,9 +480,14 @@ Pipeline workflow by hand, or locally
 | --- | --- | --- |
 | "Dashboard data could not be updated." | `meta.json` has `export_error`. The charts are gone until the next good run (no older copy is kept) | See [Dashboard data was not updated](#the-status-page-says-dashboard-data-was-not-updated) |
 | "Dashboard data could not be loaded." | `data/meta.json` did not load (the page names the HTTP status, or says it could not be fetched) | Reload. If it repeats, check that the site was deployed and `data/meta.json` exists on it |
+| "Dashboard data could not be loaded." and "in a format this page does not know" | `schema_version` of `meta.json` is not the one the page knows: the browser has an older `dashboard.js` than the data (Pages caches up to about 10 minutes) | Reload in a few minutes. If it stays, the page and the export were changed apart |
 | "Data is being updated. Reload in a minute." on one chart | That file's `generated_at` differs from `meta.json` after one retry: Pages served two deploys | Wait a minute and reload. Pages can lag about 10 minutes |
 | "No data to show yet." | Every data file is empty | The first `dbt build` has not run, or the database was reset. See the pipeline status page |
 | "No update for N hours." banner | `meta.generated_at` is over 2 hours old; the charts show the last data they received | See the next section |
+
+A repeating export failure does not fail the run and opens no issue (known limit, see the
+README). Look at the headline of the status page, or at the `::warning::` line of "Build the
+status page".
 
 The range buttons only change the address (`#d=7`, `#d=30`, `#d=90`); nothing is stored.
 
