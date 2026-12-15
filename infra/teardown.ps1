@@ -48,8 +48,13 @@ if ($appId) {
 }
 
 Remove-Item (Join-Path (Split-Path $PSScriptRoot -Parent) '.env.azure') -ErrorAction SilentlyContinue
+# The pipeline login's file (and the half-written one) names a server that is now gone.
+Remove-Item (Join-Path (Split-Path $PSScriptRoot -Parent) '.env.pipeline') -ErrorAction SilentlyContinue
+Remove-Item (Join-Path (Split-Path $PSScriptRoot -Parent) '.env.pipeline.tmp') -ErrorAction SilentlyContinue
 
 Write-Host 'Done.' -ForegroundColor Green
 Write-Host 'One manual step: the hourly workflow only runs while the AZURE_STORAGE_ACCOUNT'
 Write-Host 'variable exists. Delete it so the schedule skips itself instead of failing:'
 Write-Host "  https://github.com/$Repo/settings/variables/actions"
+Write-Host 'The secret PGPASSWORD (the pipeline login) now points at a server that is gone;'
+Write-Host 'delete it too, at https://github.com/$Repo/settings/secrets/actions'
