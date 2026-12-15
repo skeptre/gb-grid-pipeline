@@ -8,14 +8,16 @@ flowchart TD
     A["1. Install the Azure CLI and GitHub CLI"] --> B["2. az login + gh auth login"]
     B --> C["3. Pre-flight checks<br/>(creates nothing)"]
     C --> D["4. .\infra\deploy.ps1"]
-    D --> E["5. Merge to master,<br/>run the workflow once"]
+    D --> L["5. setup-pipeline-login,<br/>then set-github-login<br/>(the pipeline's own login)"]
+    L --> E["6. Merge to master,<br/>run the workflow once"]
     E --> F["Hourly at minute 17"]
 
     D -.creates.-> R1["Resource group<br/>rg-gb-grid"]
     D -.creates.-> R2["Storage account<br/>container: raw"]
     D -.creates.-> R3["PostgreSQL 16 Flexible Server<br/>B1ms, database gb_grid"]
     D -.creates.-> R4["Entra app<br/>gh-gb-grid-pipeline"]
-    D -.sets.-> R5["GitHub secrets<br/>and variables"]
+    D -.sets.-> R5["GitHub secrets<br/>and variables<br/>(no database login)"]
+    L -.sets.-> R6["GitHub PGUSER<br/>and PGPASSWORD"]
 ```
 
 ## 1. Install the tools
@@ -76,13 +78,16 @@ the region is barred.
 | --- | --- | --- |
 | Resource group | `rg-gb-grid` in UK South | One box for everything, so teardown is one delete |
 | Identity | Entra app `gh-gb-grid-pipeline` with a federated credential for `master` | GitHub Actions signs in with a short-lived token. No client secret exists |
-| Password | 32 random characters, made on your machine | Never printed, never committed |
+| Admin password | 32 random characters, made on your machine, new on every run | Never printed, never committed. Goes to the server and to `.env.azure` only, never to GitHub |
 | Bicep deploy | Storage account, container `raw`, PostgreSQL 16 server, database `gb_grid`, a firewall rule for your IP, roles | Defined in `infra/main.bicep`, so the whole setup can be rebuilt |
 | `.env.azure` | Connection details for your machine (git-ignored) | Lets you run the pipeline or `psql` locally against Azure |
-| GitHub | 4 secrets and 6 variables on the repository | What the hourly workflow reads |
+| GitHub | 3 secrets and 5 variables on the repository | What the hourly workflow reads. Not the database login (next section) |
 
-Running the script again is safe. It updates what exists and rotates the
-database password (the GitHub secret is updated too).
+Running the script again is safe for the pipeline. It updates what exists. The
+admin gets a new password, written only to `.env.azure`; the pipeline's own
+login is not touched. If GitHub still holds the admin (the switch below is not
+done, or was rolled back), the script stops and asks before it changes the
+admin password, because the hourly run would keep the old one.
 
 ### Budget alert (after you upgrade)
 
@@ -104,13 +109,45 @@ script then prints a warning and carries on. Run it again after upgrading.
 
 ### GitHub secrets and variables
 
-- **Secrets:** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `PGPASSWORD`
-- **Variables:** `AZURE_RESOURCE_GROUP`, `AZURE_POSTGRES_SERVER`, `AZURE_STORAGE_ACCOUNT`, `PGHOST`, `PGUSER`, `PGDATABASE`
+- **Secrets:** `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
+- **Variables:** `AZURE_RESOURCE_GROUP`, `AZURE_POSTGRES_SERVER`, `AZURE_STORAGE_ACCOUNT`, `PGHOST`, `PGDATABASE`
+- **Set by `gridpipe set-github-login`, not by the script:** the variable `PGUSER` and
+  the secret `PGPASSWORD` (the pipeline's own login).
 
-If `gh` is not signed in, the script prints these so you can add them at
-`https://github.com/skeptre/gb-grid-pipeline/settings/secrets/actions`.
+If `gh` is not signed in, the script prints the first two lists so you can add
+them at `https://github.com/skeptre/gb-grid-pipeline/settings/secrets/actions`.
 
-## 5. First run
+## 5. Give the pipeline its own database login
+
+The admin can create roles and databases. The pipeline needs neither, so it
+gets a login of its own (`gridpipe`) that owns the project schemas and has no
+admin rights. GitHub then holds that login, never the admin's password. Why,
+and what it can and cannot do: [decision 0009](decisions/0009-pipeline-has-its-own-database-login.md).
+
+Keep the Pipeline workflow disabled until this is done: with no `PGUSER` and
+`PGPASSWORD` in GitHub the hourly run fails (the script prints this too). In a
+**new window**, from the repository root:
+
+```powershell
+uv run gridpipe --env-file .env.azure setup-pipeline-login --rehearse
+uv run gridpipe --env-file .env.azure setup-pipeline-login
+uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline
+```
+
+1. `--rehearse` does the whole change, tests it as the login and rolls back.
+   It must end with `rehearsal OK, rolled back`.
+2. The second command makes the login and writes `.env.pipeline` (the
+   pipeline's settings; git-ignored; the password is never printed).
+3. The third proves the login signs in, then sets the variable `PGUSER` and the
+   secret `PGPASSWORD` in GitHub (`gh` must be signed in, and the workflow
+   disabled).
+
+Then enable the workflow. From then on, every command that writes to the
+database uses `.env.pipeline`; `.env.azure` is for setup, checks and undo. An
+existing server with the hourly run already going follows the steps in
+[RUNBOOK](RUNBOOK.md#switch-to-the-pipeline-login) instead.
+
+## 6. First run
 
 The hourly workflow (`.github/workflows/pipeline.yml`) only runs from
 `master`: a schedule exists only once its file is on the main branch, and
@@ -146,7 +183,9 @@ freshness` → close the firewall.
   5 GB of LRS hot blob storage. This project uses one B1ms server, 32 GB with
   auto-grow off, and well under 1 GB of blobs.
 - **After 12 months the same resources are billed.** Set a reminder for
-  month 11 and run the teardown script, or accept the cost.
+  month 11 and run the teardown script, or accept the cost. If you keep it,
+  change the budget alert before month 13
+  ([RUNBOOK](RUNBOOK.md#month-13-budget); about 13 Dec 2027 for your account).
 
 ## Things to know
 
@@ -167,6 +206,8 @@ freshness` → close the firewall.
 | Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again: it registers both subject formats. Run the workflow from `master` |
 | Workflow fails at "Wait for the database" | The server is stopped, or the firewall rule was not created | Start the server; read the firewall step |
 | "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run again with `-BudgetEmail` after upgrading |
+| `deploy.ps1` stops with "A server already exists ..." | GitHub's `PGUSER` is the admin, or `gh` could not read it | If the switch is not done, do it first (section 5). Otherwise check `gh auth status` and answer y |
+| A run fails with "permission denied for ..." or "must be owner of ..." | An object was made by the admin, not the pipeline login | [RUNBOOK](RUNBOOK.md#a-run-fails-with-permission-denied-for--or-must-be-owner-of-): run `setup-pipeline-login` without flags |
 | Local connection refused | Your public IP changed | Run `deploy.ps1` again, or edit the `deployer` rule in the portal (server → Networking) |
 
 ## Teardown
@@ -176,5 +217,6 @@ freshness` → close the firewall.
 ```
 
 Deletes the resource group and the Entra app after you type the resource
-group name. Then delete the `AZURE_STORAGE_ACCOUNT` repository variable so
-the hourly workflow skips itself.
+group name (and removes `.env.azure` and `.env.pipeline`). Then delete the
+`AZURE_STORAGE_ACCOUNT` repository variable so the hourly workflow skips itself,
+and the `PGPASSWORD` secret, which points at a server that is gone.

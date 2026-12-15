@@ -140,14 +140,17 @@ model that could not be built shows on the status page.
 ## Running it
 
 **In Azure:** see [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md). One script
-(`infra/deploy.ps1`) creates everything and sets the GitHub secrets. Then run
-the *Pipeline* workflow once, plus a backfill.
+(`infra/deploy.ps1`) creates everything. Then `gridpipe setup-pipeline-login` and
+`gridpipe set-github-login` give GitHub the pipeline's own database login, which
+is not an admin (the admin password stays on your computer; see
+[docs/AZURE_SETUP.md](docs/AZURE_SETUP.md)). Then run the *Pipeline* workflow
+once, plus a backfill.
 
 **To publish the status page** (each step is yours to do; nothing is published
 until step 3). First look at it on your computer:
 
 ```bash
-uv run gridpipe --env-file .env.azure status --out site
+uv run gridpipe --env-file .env.pipeline status --out site
 python -m http.server -d site          # then open http://localhost:8000
 ```
 
@@ -192,7 +195,7 @@ PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
 
 ```bash
 docker build -t gb-grid-pipeline .
-docker run --rm --env-file .env.azure -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
+docker run --rm --env-file .env.pipeline -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
 ```
 
 A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
@@ -218,7 +221,9 @@ A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
   local networks and is not in it, so shares are "of metered generation".
 - The NESO regional endpoint is marked beta, and regional data has
   forecasts only, no measured values.
-- The database password is a GitHub secret for now; see
+- GitHub holds the password of the pipeline's own non-admin login (a secret),
+  not the admin's; Entra sign-in is a later step. See
+  [decision 0009](docs/decisions/0009-pipeline-has-its-own-database-login.md) and
   [decision 0006](docs/decisions/0006-database-password-now-entra-later.md).
 
 ## Data licences
