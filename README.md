@@ -161,7 +161,7 @@ your shell first.
 
 ```bash
 # database tests run only when PGDATABASE ends with _test
-PGDATABASE=gridpipe_test uv run pytest
+PGDATABASE=gridpipe_test uv run pytest      # CI sets GRIDPIPE_REQUIRE_DB=1: no database = fail, not skip
 PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
 ```
 

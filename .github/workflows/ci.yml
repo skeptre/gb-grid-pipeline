@@ -43,6 +43,8 @@ jobs:
       PGUSER: grid
       PGPASSWORD: grid
       PGDATABASE: gridpipe_test
+      # A missing database fails the tests instead of skipping them.
+      GRIDPIPE_REQUIRE_DB: '1'
 
     steps:
       - name: Checkout code
