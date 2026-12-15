@@ -88,7 +88,9 @@ def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
 
 
 # The settings that decide which database, and who signs in.
-DATABASE_KEYS = ('PGHOST', 'PGUSER', 'PGPASSWORD', 'PGDATABASE')
+DATABASE_KEYS = (
+    'PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE', 'PGSERVICE', 'PGOPTIONS',
+)
 
 
 def env_conflicts(file_values: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:

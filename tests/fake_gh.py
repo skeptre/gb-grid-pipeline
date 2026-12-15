@@ -20,7 +20,8 @@ stdin = b''
 if args[:2] == ['secret', 'set']:
     stdin = sys.stdin.buffer.read()
 with open(os.path.join(folder, 'calls.jsonl'), 'a') as log:
-    log.write(json.dumps({{'args': args, 'stdin': base64.b64encode(stdin).decode()}}) + '\\n')
+    log.write(json.dumps({{'args': args, 'stdin': base64.b64encode(stdin).decode(),
+                          'pg_env': sorted(k for k in os.environ if k.startswith('PG'))}}) + '\\n')
 if ' '.join(args[:2]) in state['fail']:
     sys.stderr.write('fake gh: told to fail\\n')
     sys.exit(1)
@@ -80,7 +81,8 @@ class FakeGh:
         if not path.exists():
             return []
         rows = [json.loads(line) for line in path.read_text().splitlines()]
-        return [{'args': r['args'], 'stdin': base64.b64decode(r['stdin'])} for r in rows]
+        return [{'args': r['args'], 'stdin': base64.b64decode(r['stdin']),
+                 'pg_env': r.get('pg_env', [])} for r in rows]
 
 
 def no_gh(tmp_path: Path, monkeypatch):

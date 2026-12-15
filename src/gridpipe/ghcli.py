@@ -7,6 +7,7 @@ newline that would end up inside the secret.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 
 TIMEOUT_SECONDS = 60
@@ -16,11 +17,17 @@ class GhUnavailable(Exception):
     """gh is not installed, not signed in, or the call failed."""
 
 
+def _without_database_settings() -> dict[str, str]:
+    """The shell's environment minus every PG* key: gh has no use for a database password."""
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith('PG')}
+
+
 def run_gh(*args: str, stdin: bytes | None = None) -> str:
     """Run `gh` and return its output. Raises GhUnavailable if it cannot run or fails."""
     try:
         done = subprocess.run(
-            ['gh', *args], input=stdin, capture_output=True, timeout=TIMEOUT_SECONDS, check=False
+            ['gh', *args], input=stdin, capture_output=True, timeout=TIMEOUT_SECONDS, check=False,
+            env=_without_database_settings(),
         )
     except FileNotFoundError as exc:
         raise GhUnavailable('the gh CLI is not installed') from exc

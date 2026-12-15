@@ -95,7 +95,9 @@ def _role_exists(conn, name: str) -> bool:
     return conn.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', (name,)).fetchone() is not None
 
 
-def _other_sessions(conn, admin: str, login: str) -> list[tuple[str, str, str]]:
+def _other_sessions(
+    conn, admin: str, login: str, *, with_login: bool = True
+) -> list[tuple[str, str, str]]:
     """Other sessions of the admin or the login in this database.
 
     Filtered on the two names the pipeline uses: the other columns of
@@ -106,7 +108,7 @@ def _other_sessions(conn, admin: str, login: str) -> list[tuple[str, str, str]]:
         'WHERE datname = pg_catalog.current_database() '
         'AND pid <> pg_catalog.pg_backend_pid() AND usename IN (%s, %s) '
         'ORDER BY usename, pid',
-        (admin, login),
+        (admin, login if with_login else admin),
     ).fetchall()
 
 
@@ -223,6 +225,82 @@ def _moves(conn, login: str) -> list[str]:
     return [statement.as_string(conn) for statement in statements]
 
 
+def _owned_elsewhere(conn, login: str) -> list[tuple[str, str, str]]:
+    """(kind, name, owner) of what `login` owns outside the project schemas (L2).
+
+    The pipeline never creates these. A login that does has been misused, and `--undo` would
+    hand them to the admin, who would then own (and run) them.
+    """
+    return conn.execute(
+        """
+        SELECT 'schema', n.nspname, %(l)s FROM pg_catalog.pg_namespace n
+          WHERE n.nspowner = %(l)s::regrole AND n.nspname <> ALL(%(s)s)
+            AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        UNION ALL
+        SELECT CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view'
+                              WHEN 'S' THEN 'sequence' ELSE 'table' END,
+               pg_catalog.concat(n.nspname, '.', c.relname), %(l)s
+          FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE c.relowner = %(l)s::regrole AND n.nspname <> ALL(%(s)s)
+            AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+            AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+            AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d
+                            WHERE d.classid = 'pg_catalog.pg_class'::regclass
+                              AND d.objid = c.oid AND d.deptype IN ('a', 'i'))
+        UNION ALL
+        SELECT 'function', pg_catalog.concat(n.nspname, '.', p.proname, '(',
+               pg_catalog.pg_get_function_identity_arguments(p.oid), ')'), %(l)s
+          FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+          WHERE p.proowner = %(l)s::regrole AND n.nspname <> ALL(%(s)s)
+            AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        UNION ALL
+        SELECT 'type', pg_catalog.concat(n.nspname, '.', t.typname), %(l)s
+          FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
+          WHERE t.typowner = %(l)s::regrole AND n.nspname <> ALL(%(s)s)
+            AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+            AND t.typrelid = 0 AND t.typelem = 0
+        ORDER BY 1, 2
+        """,
+        {'l': login, 's': list(PROJECT_SCHEMAS)},
+    ).fetchall()
+
+
+def _public_can_create(conn) -> bool:
+    """Whether PUBLIC (everyone) can create objects in schema public (the ACL, not a guess)."""
+    return bool(conn.execute(
+        'SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace n, LATERAL pg_catalog.aclexplode('
+        "coalesce(n.nspacl, pg_catalog.acldefault('n', n.nspowner))) a "
+        "WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE')"
+    ).fetchone()[0])
+
+
+def _close_public(conn, admin: str, log, *, rehearse: bool) -> None:
+    """L3: take CREATE on schema public away from PUBLIC, so the login's reach stays small.
+
+    A REVOKE by someone who is not the owner only gives a WARNING, so success is read from the
+    ACL afterwards. The attempt runs in a savepoint: failing must not fail the switch.
+    """
+    if not _public_can_create(conn):
+        _say('schema public: PUBLIC cannot create objects there. Nothing to close.')
+        return
+    try:
+        with conn.transaction():
+            _execute(conn, 'REVOKE CREATE ON SCHEMA public FROM PUBLIC', log=log)
+    except psycopg.Error:
+        pass
+    if _public_can_create(conn):
+        text = (f'PUBLIC can create objects in schema public, and it could not be closed by '
+                f'{admin} (not the schema owner). The login could leave objects there. Close it '
+                'as the owner: REVOKE CREATE ON SCHEMA public FROM PUBLIC.')
+        if rehearse:
+            _say(f'schema public: {text}')
+        else:
+            print(f'warning: {text}', file=sys.stderr)
+    else:
+        _say('schema public: PUBLIC can create objects in schema public now; '
+             + ('the switch would close it.' if rehearse else 'closed.'))
+
+
 def _report(conn, admin: str, login: str, sessions) -> list[tuple[str, str, str]]:
     """Print the facts the owner needs to see on the real server. Returns the objects not owned."""
     database = conn.execute(
@@ -308,7 +386,8 @@ def _render_env(source: Path | None, user: str, password: str) -> str:
 
 
 def _write_private(path: Path, text: str) -> None:
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    path.unlink(missing_ok=True)  # a stale or hostile leftover (a link is removed, not followed)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as handle:
         handle.write(text)
     try:
@@ -378,7 +457,8 @@ def _preflight(conn, *, mode, admin, login, can_create, check_sessions) -> list[
             'login the right to create schemas.'
         )
     if check_sessions:
-        sessions = _other_sessions(conn, admin, login)
+        # --rotate cuts the login's own sessions itself (L1), so only the admin's count there.
+        sessions = _other_sessions(conn, admin, login, with_login=mode != 'rotate')
         if sessions:
             reasons.append(
                 'another session is in this database (a run may be in progress). Wait or '
@@ -398,9 +478,16 @@ def _check(conn, admin: str, login: str) -> int:
             _say(f'login {login} does not exist yet: nothing can have drifted.')
             return 0
         foreign = _not_owned(conn, login)
+        extras = _owned_elsewhere(conn, login)
+    if extras:
+        _say(f'drift: {login} owns {len(extras)} objects outside the project schemas. The '
+             'pipeline never creates these. Look at them before you decide:')
+        _list_objects(extras)
     if not foreign:
-        _say('no drift: the login owns everything in the project schemas.')
-        return 0
+        if not extras:
+            _say('no drift: the login owns everything in the project schemas.')
+            return 0
+        return 3
     _say(f'drift: {len(foreign)} objects are not owned by {login}. The next run could fail.')
     _list_objects(foreign)
     _say('Repair (disable the workflow first): gridpipe --env-file .env.azure setup-pipeline-login')
@@ -424,6 +511,14 @@ def _undo(conn, admin: str, login: str, log, *, repo: str, force: bool) -> int:
                 f'GitHub still signs in as {login} (the PGUSER variable). Put the admin back '
                 'first: gridpipe --env-file .env.azure set-github-login --to admin'
             ])
+    extras = _owned_elsewhere(conn, login)
+    if extras:
+        _list_objects(extras)
+        return _refuse([
+            f'{login} owns {len(extras)} objects outside the project schemas (listed above). '
+            f'--undo would hand them to {admin}, who would then own them. Look at them first, '
+            'and drop or move what is not yours.'
+        ])
     moved = len(_not_owned(conn, admin))
     try:
         with conn.transaction():
@@ -469,6 +564,15 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
                     ).format(ident, sql.Literal(CONNECTION_LIMIT)),
                     log=log,
                 )
+            if mode == 'rotate':
+                # L1: no session may keep the old password, or open one during the change.
+                _execute(conn, sql.SQL('ALTER ROLE {} NOLOGIN').format(ident), log=log)
+                _execute(
+                    conn,
+                    'SELECT pg_catalog.pg_terminate_backend(pid) FROM pg_catalog.pg_stat_activity '
+                    'WHERE usename = %s AND pid <> pg_catalog.pg_backend_pid()',
+                    (login,), log=log,
+                )
             if password:
                 # The server gets the SCRAM verifier, never the clear text.
                 verifier = conn.pgconn.encrypt_password(password.encode(), login.encode(), _SCRAM)
@@ -479,6 +583,8 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
                     ),
                     log=log,
                 )
+            if mode == 'rotate':
+                _execute(conn, sql.SQL('ALTER ROLE {} LOGIN').format(ident), log=log)
             # PostgreSQL 16: CREATEROLE alone gives ADMIN OPTION only. Handing objects over
             # needs "must be able to SET ROLE", which this membership gives.
             _execute(conn, sql.SQL('GRANT {} TO CURRENT_USER').format(ident), log=log)
@@ -500,6 +606,7 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
             _say(f'verify: 0 objects not owned by {login} ({len(moves)} moved)')
             # M3: from now on a run that signs in as anyone else is refused
             db.set_login_marker(conn, login)
+            _close_public(conn, admin, log, rehearse=rehearse)
             if rehearse:
                 _smoke_test(conn, login, log)
                 _say(f'smoke test as {login}: OK (create, alter, view, rename, truncate, temp)')
@@ -512,7 +619,13 @@ def _switch(conn, admin, login, *, mode, env_file, out, log) -> int:
         _cleanup(tmp, wrote_tmp)
         return 1
     except psycopg.Error as exc:
-        print(f'error: {_message(exc)}. Nothing was changed.', file=sys.stderr)
+        if conn.closed or conn.broken:  # the COMMIT reply may be what was lost
+            print(
+                f'error: the connection was lost ({_message(exc)}). It may have committed: '
+                'run `setup-pipeline-login --check` to see, and `--rotate` if a new password '
+                'was meant to be written.', file=sys.stderr)
+        else:
+            print(f'error: {_message(exc)}. Nothing was changed.', file=sys.stderr)
         _cleanup(tmp, wrote_tmp)
         return 1
     if rehearse:

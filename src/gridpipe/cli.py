@@ -127,8 +127,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     setup.add_argument('--login', default='gridpipe', help='name of the login (default: gridpipe)')
     setup.add_argument(
-        '--out', type=Path, default=Path('.env.pipeline'),
-        help='where the new settings file goes (default: .env.pipeline)',
+        '--out', type=Path, default=None,
+        help='where the new settings file goes (default: .env.pipeline beside the --env-file)',
     )
     setup.add_argument('--repo', default='skeptre/gb-grid-pipeline', help='GitHub repository')
     modes = setup.add_mutually_exclusive_group()
@@ -184,9 +184,11 @@ def main(argv: list[str] | None = None) -> int:
 
         chosen = [m for m in ('rehearse', 'check', 'rotate', 'undo') if getattr(args, m)]
         mode = chosen[0] if chosen else 'switch'
+        # beside the admin's file, so the two never end up in different folders (L4)
+        out = args.out or (args.env_file.parent if args.env_file else Path()) / '.env.pipeline'
         with db.connect() as conn:
             return dblogin.run_setup(
-                conn, mode=mode, login=args.login, env_file=args.env_file, out=args.out,
+                conn, mode=mode, login=args.login, env_file=args.env_file, out=out,
                 repo=args.repo, force=args.force,
             )
 

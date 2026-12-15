@@ -857,6 +857,8 @@ def test_a_planted_function_never_runs_in_any_mode(stage, open_public, tmp_path,
         assert w.setup() == 0
     else:
         assert w.setup() == 0
+        # the switch closes public (L3); reopen it, as if the REVOKE had not been possible
+        w.superuser.execute('GRANT CREATE ON SCHEMA public TO PUBLIC')
         FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
         with w.login_conn() as login:  # the attacker: the pipeline login itself
             plant(w, login)
@@ -1005,3 +1007,189 @@ def test_undo_leaves_a_comment_that_is_not_ours(stage, tmp_path, monkeypatch):
     FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
     assert w.setup('--undo') == 0
     assert marker(w) == 'something else'
+
+
+# ------------------------------------------------------------------ the lows (loop-back 1)
+
+
+def test_rotate_cuts_the_old_sessions_and_sets_the_password_in_the_right_order(stage):
+    """L1: NOLOGIN first, then the login's sessions end, then the new password, then LOGIN."""
+    w = stage
+    assert w.setup() == 0
+    old_password = w.login_password()
+    old_session = w.login_conn()
+    assert old_session.execute('SELECT 1').fetchone() == (1,)
+    log: list[str] = []
+    w.as_user(w.admin, ADMIN_PASSWORD)
+    with db.connect() as conn:
+        code = dblogin.run_setup(conn, mode='rotate', login=w.login, env_file=w.env_file,
+                                 out=w.out, sql_log=log)
+    assert code == 0
+    steps = [i for i, q in enumerate(log) if 'ALTER ROLE' in q or 'pg_terminate_backend' in q]
+    kinds = [('NOLOGIN' if 'NOLOGIN' in log[i] else 'LOGIN' if ' LOGIN' in log[i]
+              else 'PASSWORD' if 'PASSWORD' in log[i] else 'KILL') for i in steps]
+    assert kinds == ['NOLOGIN', 'KILL', 'PASSWORD', 'LOGIN'], log
+    with pytest.raises(psycopg.Error):
+        old_session.execute('SELECT 1')  # the old session is gone
+    with pytest.raises(psycopg.OperationalError):
+        w.connect(w.login, old_password)
+    assert w.login_conn().execute('SELECT 1').fetchone() == (1,)
+
+
+def test_a_repair_still_waits_for_the_login_sessions(stage, capsys):
+    w = stage
+    assert w.setup() == 0
+    w.login_conn()
+    assert w.setup('--rotate', close=False) == 0  # rotate may cut the login's own sessions
+    w.login_conn()
+    assert w.setup(close=False) == 2  # repair: refused while a login session is open
+    assert 'another session' in capsys.readouterr().err
+
+
+def make_login_own_extras(w, *, in_public=False):
+    with w.login_conn() as conn:
+        conn.execute('CREATE SCHEMA scratch')
+        conn.execute('CREATE TABLE scratch.notes (x int)')
+        if in_public:
+            conn.execute('CREATE TABLE public.stray (x int)')
+    w.close_all()
+
+
+def test_check_reports_what_the_login_owns_outside_the_project_schemas(stage, capsys):
+    """L2: the login can create things anywhere it may; --check shows them as drift."""
+    w = stage
+    assert w.setup() == 0
+    w.superuser.execute('GRANT CREATE ON SCHEMA public TO PUBLIC')
+    try:
+        make_login_own_extras(w, in_public=True)
+        capsys.readouterr()
+        assert w.setup('--check') == 3
+        out = capsys.readouterr().out
+        assert 'scratch' in out and 'public.stray' in out and 'scratch.notes' in out
+    finally:
+        w.superuser.execute('DROP TABLE IF EXISTS public.stray')
+        w.superuser.execute('DROP SCHEMA IF EXISTS scratch CASCADE')
+        w.superuser.execute('REVOKE CREATE ON SCHEMA public FROM PUBLIC')
+
+
+def test_undo_refuses_while_the_login_owns_things_outside_the_project(stage, tmp_path,
+                                                                     monkeypatch, capsys):
+    w = stage
+    assert w.setup() == 0
+    make_login_own_extras(w)
+    FakeGh(tmp_path, monkeypatch, variables={'PGUSER': w.admin})
+    before = w.snapshot()
+    capsys.readouterr()
+    try:
+        assert w.setup('--undo') == 2
+        seen = capsys.readouterr()
+        assert 'scratch.notes' in seen.out and 'hand them to' in seen.err
+        assert w.snapshot() == before
+    finally:
+        w.superuser.execute('DROP TABLE IF EXISTS public.stray')
+        w.superuser.execute('DROP SCHEMA IF EXISTS scratch CASCADE')
+
+
+def public_can_create(w):
+    return w.superuser.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_namespace n, LATERAL aclexplode("
+        "coalesce(n.nspacl, acldefault('n', n.nspowner))) a "
+        "WHERE n.nspname = 'public' AND a.grantee = 0 AND a.privilege_type = 'CREATE')"
+    ).fetchone()[0]
+
+
+@pytest.fixture
+def open_public_schema(world):
+    sup = world.superuser
+    owner = sup.execute(
+        "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'public'"
+    ).fetchone()[0]
+    sup.execute('GRANT CREATE ON SCHEMA public TO PUBLIC')
+    yield sup
+    sup.execute(f'ALTER SCHEMA public OWNER TO "{owner}"')
+    sup.execute('REVOKE CREATE ON SCHEMA public FROM PUBLIC')
+
+
+def test_the_switch_closes_public_to_everyone_who_can_create(stage, open_public_schema, capsys):
+    """L3: PUBLIC can create in `public` on Azure. The switch revokes it, and says so."""
+    w = stage
+    assert public_can_create(w)
+    assert w.setup('--rehearse') == 0
+    assert 'PUBLIC can create objects in schema public' in capsys.readouterr().out
+    assert public_can_create(w)  # a rehearsal changes nothing
+    assert w.setup() == 0
+    assert not public_can_create(w)
+    assert 'closed' in capsys.readouterr().out
+
+
+def test_when_public_cannot_be_closed_the_switch_warns_and_goes_on(
+    stage, open_public_schema, capsys
+):
+    w = stage
+    open_public_schema.execute('ALTER SCHEMA public OWNER TO grid')  # not the admin's to change
+    assert w.setup('--rehearse') == 0
+    assert 'could not be closed' in capsys.readouterr().out
+    assert w.setup() == 0
+    captured = capsys.readouterr()
+    assert 'warning' in (captured.out + captured.err).lower()
+    assert 'schema public' in captured.out + captured.err
+    assert public_can_create(w)  # honestly reported, not hidden
+
+
+def test_out_defaults_to_the_folder_of_the_env_file(stage, tmp_path):
+    """L4: the new file lands beside the admin's file, not in whatever folder you are in."""
+    w = stage
+    folder = tmp_path / 'secrets'
+    folder.mkdir()
+    env_file = folder / 'env.azure'
+    env_file.write_text(w.env_file.read_text(encoding='utf-8'), encoding='utf-8')
+    w.close_all()
+    w.as_user(w.admin, ADMIN_PASSWORD)
+    elsewhere = tmp_path / 'elsewhere'
+    elsewhere.mkdir()
+    w.monkeypatch.chdir(elsewhere)
+    assert cli.main(['--env-file', str(env_file), 'setup-pipeline-login', '--login', w.login]) == 0
+    assert (folder / '.env.pipeline').exists()
+    assert not (elsewhere / '.env.pipeline').exists()
+
+
+def test_a_stale_tmp_file_is_replaced_never_reused(stage, tmp_path):
+    """L5: the tmp file is created fresh (O_EXCL, 0600), even if a loose one is already there."""
+    w = stage
+    tmp = w.out.with_name(w.out.name + '.tmp')
+    victim = tmp_path / 'victim.txt'
+    victim.write_text('keep me')
+    tmp.symlink_to(victim)  # an old or hostile leftover that points elsewhere
+    flags = []
+    real_open = os.open
+
+    def spy(path, flag, *args, **kwargs):
+        if str(path).endswith('.tmp'):
+            flags.append(flag)
+        return real_open(path, flag, *args, **kwargs)
+
+    w.monkeypatch.setattr(os, 'open', spy)
+    assert w.setup() == 0
+    assert victim.read_text() == 'keep me'
+    assert flags and all(f & os.O_EXCL and f & os.O_CREAT for f in flags)
+    assert stat.S_IMODE(w.out.stat().st_mode) == 0o600
+    assert not tmp.exists() and not tmp.is_symlink()
+
+
+def test_a_lost_connection_does_not_claim_that_nothing_changed(stage, capsys):
+    """If the COMMIT reply is lost, the server may have committed. Say so; say how to look."""
+    w = stage
+    real = dblogin._write_private  # runs inside the transaction, just before the COMMIT
+
+    def cut_the_connection(path, text):
+        real(path, text)
+        w.superuser.execute(
+            'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s', (w.admin,)
+        )
+
+    w.monkeypatch.setattr(dblogin, '_write_private', cut_the_connection)
+    capsys.readouterr()
+    assert w.setup() == 1
+    err = capsys.readouterr().err
+    assert 'may have committed' in err and '--check' in err
+    assert 'Nothing was changed' not in err

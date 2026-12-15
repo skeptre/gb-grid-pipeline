@@ -283,3 +283,21 @@ def test_the_admin_connection_pins_the_search_path(roles, tmp_path, monkeypatch)
     monkeypatch.setattr(psycopg, 'connect', spy)
     assert set_github_login(roles['login_file'], to='pipeline', repo='o/r') == 0
     assert seen and {x.replace(' ', '') for x in seen} == {'pg_catalog,pg_temp'}
+
+
+@pytest.mark.parametrize('key', ['PGPORT', 'PGSSLMODE', 'PGSERVICE', 'PGOPTIONS'])
+def test_port_ssl_service_and_options_in_the_shell_are_conflicts_too(key):
+    values = {'PGHOST': 'h', 'PGUSER': 'u', 'PGPASSWORD': 'p', 'PGDATABASE': 'd', key: 'file'}
+    found = env_conflicts(values, dict(values, **{key: 'shell'}))
+    assert len(found) == 1 and key in found[0]
+
+
+def test_gh_never_sees_the_database_settings_of_the_shell(tmp_path, monkeypatch):
+    """L6: a password in the shell must not reach a child process that talks to GitHub."""
+    from gridpipe import ghcli
+
+    gh = FakeGh(tmp_path, monkeypatch, variables={'PGUSER': 'x'})
+    for name in ('PGPASSWORD', 'PGHOST', 'PGSSLROOTCERT', 'PGOPTIONS', 'PGSERVICE'):
+        monkeypatch.setenv(name, 'shell-value')
+    assert ghcli.get_variable('o/r', 'PGUSER') == 'x'
+    assert gh.calls()[0]['pg_env'] == []
