@@ -5,7 +5,8 @@ For each source, one run does this:
     watermark (how far we got) - look-back  ->  now (+ forecast horizon)
           cut into chunks -> for each chunk, newest first:
               fetch -> save raw bytes -> parse -> load bronze
-          all chunks loaded -> move the watermark to now
+          all chunks loaded -> move the watermark to the newest data loaded
+          (forecasts: to now)
 
 A chunk that fails does not stop the others: the newest data still loads.
 Two failed chunks in a row stop the source, so an API outage ends quickly.
@@ -60,6 +61,7 @@ class SourceResult:
     quarantined: int = 0
     gap: bool = False
     error: str | None = None
+    newest: datetime | None = None  # newest progress_column value loaded
 
 
 @dataclass
@@ -212,6 +214,14 @@ def ingest_windows(
                 break
             continue
         in_a_row = 0
+        if source.progress_column:
+            times = [
+                row[source.progress_column]
+                for row in parsed.rows
+                if row[source.progress_column] is not None
+            ]
+            if times:
+                result.newest = max(result.newest or max(times), max(times))
         result.windows += 1
         result.fetched += batch.fetched
         result.inserted += batch.inserted
@@ -277,7 +287,14 @@ def run(
             source_result = SourceResult(name, error=_short_error(exc))
         else:
             if source_result.error is None:
-                set_watermark(conn, name, now)
+                # The watermark follows the data actually loaded, never past now.
+                # Forecasts have no progress column: they keep the run time.
+                if source.progress_column is None:
+                    progress = now
+                else:
+                    progress = min(source_result.newest, now) if source_result.newest else None
+                if progress is not None:
+                    set_watermark(conn, name, progress)
         source_result.gap = gap
         _add(result, source_result)
 

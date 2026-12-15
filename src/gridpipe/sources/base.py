@@ -67,6 +67,9 @@ class Source:
     build_request: Callable[[Window], tuple[str, dict[str, str]]]
     extract_records: Callable[[Any], list[dict]]
     parse_record: Callable[[dict], dict]
+    # The column whose newest loaded value shows how far the data really goes.
+    # None (forecasts): the watermark moves to the run time.
+    progress_column: str | None = None
 
     @property
     def columns(self) -> tuple[str, ...]:

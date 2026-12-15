@@ -73,6 +73,7 @@ FUELHH = Source(
     build_request=_fuelhh_request,
     extract_records=elexon_records,
     parse_record=_fuelhh_record,
+    progress_column='start_time',
 )
 
 
@@ -120,6 +121,7 @@ DEMAND = Source(
     build_request=_demand_request,
     extract_records=elexon_records,
     parse_record=_demand_record,
+    progress_column='start_time',
 )
 
 
@@ -157,6 +159,7 @@ WINDFOR = Source(
     build_request=_windfor_request,
     extract_records=elexon_records,
     parse_record=_windfor_record,
+    progress_column='publish_time',
 )
 
 
@@ -195,4 +198,5 @@ FREQ = Source(
     build_request=_freq_request,
     extract_records=elexon_records,
     parse_record=_freq_record,
+    progress_column='measurement_time',
 )

@@ -96,7 +96,8 @@ def test_a_broken_source_fails_the_run_but_not_the_others(db_conn, tmp_path, no_
 
     # The healthy sources loaded and moved on; the broken one will be asked again.
     assert db_conn.execute('SELECT count(*) FROM bronze.elexon_fuelhh').fetchone()[0] == 960
-    assert get_watermark(db_conn, 'fuelhh') == NOW
+    # fuelhh moved to its newest loaded period, not to the run time.
+    assert get_watermark(db_conn, 'fuelhh') == datetime(2026, 12, 9, 23, 30, tzinfo=UTC)
     assert get_watermark(db_conn, 'carbon_regional') is None
 
     row = db_conn.execute('SELECT status, error_message FROM ops.pipeline_runs').fetchone()
@@ -345,3 +346,78 @@ def test_one_failure_then_success_continues(db_conn, tmp_path, no_waiting):
     assert 'windows failed' not in result.errors['freq']
     assert db_conn.execute('SELECT count(*) FROM bronze.elexon_freq').fetchone()[0] == 241
     assert get_watermark(db_conn, 'freq') == FREQ_SEED
+
+
+# ------------------------------------------- the watermark follows the data
+
+
+def clock_api(handler):
+    return make_client(httpx.MockTransport(handler))
+
+
+def test_a_stalled_feed_is_fetched_again_from_where_its_data_stopped(db_conn, tmp_path):
+    """FREQ stops at 10:00 (the feed is late). The watermark must stay at the data."""
+    day = datetime(2026, 12, 12, tzinfo=UTC)
+    feed = {'ends': day.replace(hour=10)}
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start = datetime.fromisoformat(request.url.params['measurementDateTimeFrom'])
+        end = datetime.fromisoformat(request.url.params['measurementDateTimeTo'])
+        asked.append(request.url.params['measurementDateTimeFrom'])
+        data = []
+        moment = start
+        while moment <= min(end, feed['ends']):
+            data.append({
+                'dataset': 'FREQ', 'measurementTime': to_utc_z(moment), 'frequency': 50.0,
+            })
+            moment += timedelta(seconds=15)
+        return httpx.Response(200, json={'data': data})
+
+    settings = Settings(data_dir=tmp_path)
+    store = LocalStore(tmp_path / 'raw')
+
+    def at(hour):
+        return run(settings, now=day.replace(hour=hour, minute=17), sources=['freq'],
+                   client=clock_api(handler), store=store, conn=db_conn)
+
+    set_watermark(db_conn, 'freq', day.replace(hour=9, minute=30))
+    assert at(10).status == 'success'
+    assert get_watermark(db_conn, 'freq') == day.replace(hour=10)
+
+    assert at(11).status == 'success'
+    assert get_watermark(db_conn, 'freq') == day.replace(hour=10)
+    assert asked[-1] == '2026-12-12T09:00:00Z'  # one hour before where the data stopped
+
+    feed['ends'] = day.replace(hour=12, minute=59, second=45)
+    assert at(13).status == 'success'
+    count = db_conn.execute(
+        'SELECT count(*) FROM bronze.elexon_freq WHERE measurement_time >= %s '
+        'AND measurement_time < %s',
+        (day.replace(hour=10), day.replace(hour=13)),
+    ).fetchone()[0]
+    assert count == 720
+
+
+def test_an_empty_reply_does_not_move_the_watermark(db_conn, tmp_path):
+    seeded = NOW - timedelta(hours=1)
+    result = seeded_run(db_conn, tmp_path, 'windfor', seeded)
+    assert result.status == 'success'  # sanity: the real fixture moves it
+    assert get_watermark(db_conn, 'windfor') > seeded
+
+    db_conn.execute('UPDATE ops.watermarks SET high_water = %s', (seeded,))
+
+    def empty(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'data': []})
+
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['windfor'],
+                 client=clock_api(empty), store=LocalStore(tmp_path / 'raw2'), conn=db_conn)
+    assert result.status == 'success'
+    assert get_watermark(db_conn, 'windfor') == seeded
+
+
+def test_forecast_watermark_is_still_the_run_time(db_conn, tmp_path):
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['carbon_regional'],
+                 client=fake_api(), store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.status == 'success'
+    assert get_watermark(db_conn, 'carbon_regional') == NOW
