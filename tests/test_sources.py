@@ -165,3 +165,31 @@ def test_settlement_dates_use_uk_local_dates():
     window = Window(datetime(2026, 6, 30, 23, 30, tzinfo=UTC), datetime(2026, 7, 1, 1, tzinfo=UTC))
     _, params = DEMAND.request(window)
     assert params['settlementDateFrom'] == date(2026, 7, 1).isoformat()
+
+
+def test_the_same_record_twice_in_one_response_keeps_one_row():
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    payload['data'].append(copy.deepcopy(payload['data'][0]))
+    parsed = FUELHH.parse(payload)
+    assert len(parsed.rows) == 960
+    assert parsed.rejects == []
+
+
+def test_a_key_sent_twice_with_different_values_is_quarantined():
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    twin = copy.deepcopy(payload['data'][0])
+    twin['generation'] += 1
+    payload['data'].append(twin)
+    parsed = FUELHH.parse(payload)
+    assert len(parsed.rows) == 959  # the key is left out completely
+    assert [r.reason for r in parsed.rejects] == ['duplicate_key', 'duplicate_key']
+    assert [r.record['generation'] for r in parsed.rejects] == [
+        payload['data'][0]['generation'],
+        twin['generation'],
+    ]
+    key = (payload['data'][0]['settlementDate'], payload['data'][0]['settlementPeriod'],
+           payload['data'][0]['fuelType'])
+    assert key not in {
+        (r['settlement_date'].isoformat(), r['settlement_period'], r['fuel_type'])
+        for r in parsed.rows
+    }

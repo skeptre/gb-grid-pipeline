@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from gridpipe.config import Settings
-from gridpipe.storage.base import RawStore, raw_key
+from gridpipe.storage.base import RawStore, fetched_at_from_key, raw_key
 from gridpipe.storage.local import LocalStore
 
-__all__ = ['RawStore', 'LocalStore', 'make_store', 'raw_key']
+__all__ = ['RawStore', 'LocalStore', 'fetched_at_from_key', 'make_store', 'raw_key']
 
 
 def make_store(settings: Settings) -> RawStore:

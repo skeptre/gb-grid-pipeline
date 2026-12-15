@@ -6,6 +6,7 @@ and can be loaded again with `gridpipe replay`.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Protocol
 
@@ -31,3 +32,28 @@ def raw_key(source: str, fetched_at: datetime, window: Window) -> str:
         f'{source}/{fetched:%Y/%m/%d}/'
         f'{fetched:%H%M%S}_{start:%Y%m%dT%H%MZ}_{end:%Y%m%dT%H%MZ}.json.gz'
     )
+
+
+# The end of a raw key written by raw_key(): .../yyyy/mm/dd/hhmmss_<start>_<end>.json(.gz)
+# The slash may also be a backslash, so a Windows path from a downloaded
+# folder works. A decompressed file (.json) keeps the same name.
+_RAW_KEY_TIME = re.compile(
+    r'(\d{4})[/\\](\d{2})[/\\](\d{2})[/\\](\d{2})(\d{2})(\d{2})'
+    r'_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(?:\.gz)?$'
+)
+
+
+def fetched_at_from_key(key: str) -> datetime | None:
+    """The fetch time that a raw key (or a file path ending like one) shows.
+
+    Returns None when the name has no time in it, or when the date is
+    impossible (for example 30 February).
+    """
+    match = _RAW_KEY_TIME.search(key)
+    if match is None:
+        return None
+    year, month, day, hour, minute, second = (int(part) for part in match.groups())
+    try:
+        return datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+    except ValueError:
+        return None

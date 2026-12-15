@@ -78,6 +78,7 @@ class Source:
 
     def parse(self, payload: Any) -> Parsed:
         parsed = Parsed()
+        originals: list[dict] = []  # the API record of each row, same order as parsed.rows
         for record in self.extract_records(payload):
             try:
                 row = self.parse_record(record)
@@ -86,7 +87,31 @@ class Source:
                 continue
             row['record_hash'] = record_hash(row, self.value_columns)
             parsed.rows.append(row)
+            originals.append(record)
+        self._resolve_duplicate_keys(parsed, originals)
         return parsed
+
+    def _resolve_duplicate_keys(self, parsed: Parsed, originals: list[dict]) -> None:
+        """One response must not hold a key twice with different values.
+
+        Which copy is right would be a guess, so none is loaded: every copy
+        goes to quarantine as 'duplicate_key' and the key keeps its previous
+        version. Identical copies are harmless, so one row is kept.
+        """
+        hashes: dict[tuple, set[bytes]] = {}
+        for row in parsed.rows:
+            key = tuple(row[name] for name in self.key_columns)
+            hashes.setdefault(key, set()).add(row['record_hash'])
+        rows: list[dict] = []
+        seen: set[tuple] = set()
+        for row, original in zip(parsed.rows, originals, strict=True):
+            key = tuple(row[name] for name in self.key_columns)
+            if len(hashes[key]) > 1:
+                parsed.rejects.append(Reject('duplicate_key', original))
+            elif key not in seen:
+                seen.add(key)
+                rows.append(row)
+        parsed.rows = rows
 
 
 # ------------------------------------------------------------ field readers

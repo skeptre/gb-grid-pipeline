@@ -30,7 +30,7 @@ from gridpipe.config import Settings
 from gridpipe.http import fetch, make_client
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES, Source
-from gridpipe.storage import RawStore, make_store, raw_key
+from gridpipe.storage import RawStore, fetched_at_from_key, make_store, raw_key
 from gridpipe.timeutil import UTC, Window, london_midnight_utc, split_window
 
 logger = logging.getLogger(__name__)
@@ -173,7 +173,8 @@ def ingest_windows(
         path, params = source.request(window)
         response = fetch(client, _base_url(settings, source) + path, params)
         # Keep the exact bytes before touching the database.
-        key = raw_key(source.name, datetime.now(UTC), window)
+        fetched_at = datetime.now(UTC).replace(microsecond=0)
+        key = raw_key(source.name, fetched_at, window)
         store.put_bytes(key, gzip.compress(response.body))
         parsed = source.parse(response.json())
         batch = load_batch(
@@ -185,6 +186,7 @@ def ingest_windows(
             hashlib.sha256(response.body).hexdigest(),
             response.status,
             parsed,
+            fetched_at=fetched_at,
         )
         result.windows += 1
         result.fetched += batch.fetched
@@ -296,25 +298,76 @@ def _read_raw_file(path: Path) -> object:
     return json.loads(data)
 
 
+def _expand_replay_paths(paths: Sequence[Path]) -> list[Path]:
+    """Files stay as they are. A folder becomes its *.json and *.json.gz files."""
+    files: list[Path] = []
+    for path in map(Path, paths):
+        if path.is_dir():
+            found = sorted([*path.rglob('*.json'), *path.rglob('*.json.gz')])
+            if not found:
+                raise ValueError(f'{path} has no .json or .json.gz files to replay')
+            files.extend(found)
+        else:
+            files.append(path)
+    return files
+
+
+def _replay_fetch_times(files: Sequence[Path], fetched_at: datetime | None) -> list[datetime]:
+    """The fetch time of each file, or ValueError. Nothing is written yet."""
+    if fetched_at is not None:
+        if fetched_at.tzinfo is None:
+            raise ValueError('--fetched-at needs a time zone, for example 2026-12-09T01:17:05Z')
+        if len(files) != 1:
+            raise ValueError(
+                f'--fetched-at is for one file only, but {len(files)} files were given. '
+                'Run the replay once per file, or keep the folders of the download '
+                '(the path shows the fetch time).'
+            )
+        if fetched_at_from_key(str(files[0])) is not None:
+            raise ValueError(
+                f'{files[0]} already shows its fetch time in its path. Remove --fetched-at.'
+            )
+    times = []
+    for path in files:
+        moment = fetched_at_from_key(str(path)) or fetched_at
+        if moment is None:
+            raise ValueError(
+                f'{path} does not show when it was fetched. Replay it from a download '
+                'that keeps the folders (.../yyyy/mm/dd/hhmmss_<start>_<end>.json.gz), '
+                'or give the time for this one file with --fetched-at 2026-12-09T01:17:05Z.'
+            )
+        times.append(moment.astimezone(UTC))
+    return times
+
+
 def replay(
     settings: Settings,
     source_name: str,
-    files: Sequence[Path],
+    paths: Sequence[Path],
     *,
     conn: psycopg.Connection | None = None,
+    fetched_at: datetime | None = None,
 ) -> RunResult:
-    """Load saved raw responses (.json or .json.gz) again, without calling any API."""
+    """Load saved raw responses (.json or .json.gz) again, without calling any API.
+
+    `paths` are files or folders (a folder is searched for *.json and *.json.gz).
+    Each file is stored at the fetch time its path shows. A file whose path does
+    not show it needs `fetched_at`, and then only one file may be given. Any
+    problem raises ValueError before a run is recorded.
+    """
     source = SOURCES[source_name]
+    files = _expand_replay_paths(paths)
+    times = _replay_fetch_times(files, fetched_at)
     conn = conn or psycopg.connect(autocommit=True)
     result = RunResult(run_id=start_run(conn, 'replay'), status='running')
     source_result = SourceResult(source.name)
     try:
-        for path in files:
-            body = Path(path).read_bytes()
-            parsed = source.parse(_read_raw_file(Path(path)))
+        for path, moment in zip(files, times, strict=True):
+            body = path.read_bytes()
+            parsed = source.parse(_read_raw_file(path))
             batch = load_batch(
                 conn, source, result.run_id, None, str(path),
-                hashlib.sha256(body).hexdigest(), None, parsed,
+                hashlib.sha256(body).hexdigest(), None, parsed, fetched_at=moment,
             )
             source_result.windows += 1
             source_result.fetched += batch.fetched
