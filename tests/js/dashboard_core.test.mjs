@@ -226,3 +226,70 @@ test('an unexpected meta shape throws, so the page can say it could not load', (
   assert.equal(C.SCHEMA_VERSION, 1);
   assert.throws(() => C.makeModel({ regions: [] }, {}));
 });
+
+/* ---- Weightings. These tests use uneven weights, so an unweighted shortcut gives another number. */
+
+const lopsided = () => {
+  // 13 Dec: 48 half hours, wind 10 000 of 30 000 MW (33.3%); 14 Dec: 2 half hours, wind 20 000 of 25 000 MW (80%).
+  const half = [
+    ...Array.from({ length: 48 }, () => ['2026-12-13', 27000, 30000, 10000, 5000, 4000, 12000, 100]),
+    ...Array.from({ length: 2 }, () => ['2026-12-14', 20000, 25000, 20000, 1000, 1000, 21000, 300]),
+  ];
+  const daily = [['2026-12-13', 48, 48, 33.3, 999, 30000], ['2026-12-14', 2, 48, 80, 999, 25000]];
+  const meta = world({ first: '2026-12-13' }).meta;
+  const files = { half: file(HALF, half), daily: file(DAILY, daily) };
+  return { meta, files, model: C.makeModel(meta, files) };
+};
+
+test('the headline and the chart 2 text use one wind share: all wind over all generation', () => {
+  const w = lopsided();
+  const days = C.buildDays(w.model, 30);
+  // (48 x 10 000 + 2 x 20 000) / (48 x 30 000 + 2 x 25 000) = 520 000 / 1 490 000 = 34.9%; a mean of daily shares is 56.7%.
+  assert.equal(Math.round(C.windShare(days) * 10) / 10, 34.9);
+  assert.match(C.headline(days, 30, false).title, /Wind supplied 35% of/);
+  assert.match(C.altWindCarbon(days), /averaging 35%/);
+});
+
+test('regional averages are weighted by half hours', () => {
+  const w = lopsided();
+  const carbon = [['2026-12-13', 1, 100, 90, 110, 48], ['2026-12-14', 1, 300, 280, 320, 2], ['2026-12-13', 18, 100, 90, 110, 48]];
+  const model = C.makeModel(w.meta, { ...w.files, carbon: file(CARBON, carbon) });
+  const st = C.regionStats(model, C.buildDays(model, 30));
+  assert.equal(st.regions[0].avg, (48 * 100 + 2 * 300) / 50); // 108, not the plain mean 200
+  assert.equal(st.regions[0].min, 90);
+  assert.equal(st.regions[0].max, 320);
+});
+
+test('wind forecast error is weighted by the number of forecasts', () => {
+  const w = lopsided();
+  const err = [];
+  for (const [k] of C.BUCKETS) err.push(['2026-12-13', k, 48, 100, 10], ['2026-12-14', k, 2, 900, -90]);
+  const model = C.makeModel(w.meta, { ...w.files, err: file(ERR, err) });
+  const p = C.errStats(model, C.buildDays(model, 30)).per[0];
+  assert.equal(p.n, 50);
+  assert.equal(p.mae, (48 * 100 + 2 * 900) / 50); // 120, not 500
+  assert.equal(p.bias, (48 * 10 + 2 * -90) / 50); // 6, not -40
+});
+
+test('the mix: other is what is left after renewables, nuclear and gas; other renewables exclude wind', () => {
+  const day = C.buildDays(lopsided().model, 30)[0];
+  assert.deepEqual(day.mix, { wind: 10000, renew: 2000, nuclear: 4000, gas: 5000, other: 30000 - 12000 - 4000 - 5000 });
+  assert.equal(day.mix.other, 9000);
+});
+
+test('daily carbon comes from the half hours, not from the daily summary (which says 999 here)', () => {
+  const days = C.buildDays(lopsided().model, 30);
+  assert.equal(days[0].carbon, 100);
+  assert.equal(days[1].carbon, 300);
+  // With no half-hourly file at all, the daily summary is the fallback.
+  const w = lopsided();
+  const noHalf = C.makeModel(w.meta, { daily: w.files.daily });
+  assert.equal(C.buildDays(noHalf, 30)[0].carbon, 999);
+});
+
+test('a note that already ends with a full stop does not get a second one', () => {
+  const w = world({ first: '2026-12-13', incomplete: [{ date: '2026-12-14', periods_present: 48, periods_expected: 48 }], carbon: d => d === '2026-12-14' ? null : 100 });
+  const d = C.buildDays(w.model, 30).find(x => x.date === '2026-12-14');
+  assert.ok(!/\.\./.test(C.wcNote(d)), C.wcNote(d));
+  assert.match(C.wcNote(d), /day before\. No carbon forecast$/);
+});

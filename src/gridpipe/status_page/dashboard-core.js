@@ -166,6 +166,13 @@ const DashboardCore = (() => {
 
   /* ---------------------------------------------------------------- headline */
 
+  /* Wind share of the days together: all wind energy over all generation (not a mean of daily shares). */
+  function windShare(days) {
+    const ok = days.filter(d => d.sumTotal);
+    if (ok.length) return 100 * ok.reduce((a, d) => a + d.sumWind, 0) / ok.reduce((a, d) => a + d.sumTotal, 0);
+    return mean(days.filter(d => d.windShare != null).map(d => d.windShare));
+  }
+
   function headline(days, range, halfFailed) {
     const ok = days.filter(d => d.sumTotal);
     if (!ok.length) {
@@ -174,7 +181,7 @@ const DashboardCore = (() => {
         detail: halfFailed ? 'Reload in a minute.' : '',
       };
     }
-    const share = 100 * ok.reduce((a, d) => a + d.sumWind, 0) / ok.reduce((a, d) => a + d.sumTotal, 0);
+    const share = windShare(days);
     const dem = mean(ok.filter(d => d.demand != null).map(d => d.demand));
     const car = gbCarbon(days);
     const parts = [];
@@ -215,10 +222,10 @@ const DashboardCore = (() => {
     const carbon = d.carbon == null ? 'No carbon forecast for this day.' : `Carbon intensity averaged ${num(d.carbon)} gCO2/kWh (NESO forecast).`;
     return `wind supplied ${num(d.windShare, 1)}% of metered generation. ${carbon} ${statusText(d)}`;
   }
-  const wcNote = d => [noteOf(d), noCarbon(d) ? 'No carbon forecast' : ''].filter(Boolean).join('. ');
+  const wcNote = d => [noteOf(d), noCarbon(d) ? 'No carbon forecast' : ''].filter(Boolean).map(t => t.replace(/\.$/, '')).join('. ');
   function altWindCarbon(days) {
     const ok = days.filter(d => d.windShare != null);
-    const wind = mean(ok.map(d => d.windShare));
+    const wind = windShare(days);
     const hi = ok.reduce((a, d) => d.windShare > a.windShare ? d : a), lo = ok.reduce((a, d) => d.windShare < a.windShare ? d : a);
     const car = gbCarbon(days.filter(d => d.carbon != null));
     return `Two aligned column charts, one column per day, ${dayLabel(days[0].date)} to ${dayLabel(days[days.length - 1].date)}. Top: wind share of metered generation, averaging ${num(wind, 0)}%, from ${num(lo.windShare, 0)}% on ${dayLabel(lo.date)} to ${num(hi.windShare, 0)}% on ${dayLabel(hi.date)}. Bottom: GB carbon intensity (NESO forecast), averaging ${num(car)} gCO2/kWh${days.some(noCarbon) ? ', over the days that have a forecast' : ''}. The same numbers are in the table below.`;
@@ -338,7 +345,7 @@ const DashboardCore = (() => {
     SCHEMA_VERSION, SERIES, BUCKETS, NOT_ENDORSED,
     num, dayLabel, weekday, addDays, ukDateOf, ukWhen, rows, niceScale, ticksOf, daysBetween,
     makeModel, axisDates, dayModel, buildDays, freqDays, defaultIndex, statusText, noteOf,
-    spanIn, spanFor, gbCarbon, headline,
+    spanIn, spanFor, gbCarbon, windShare, headline,
     mixReadout, altMix, wcReadout, wcNote, noCarbon, altWindCarbon,
     regionStats, regionReadout, altRegions, errStats, errReadout, altErr,
     freqReadout, freqNote, altFreq, keyItems, credits,
