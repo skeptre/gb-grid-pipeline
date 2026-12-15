@@ -34,6 +34,7 @@
       <label><input type="radio" name="range" value="90"><span>90 days</span></label>
     </div>
   </div>
+  <p class="gapnote" id="range-note" hidden></p>
   <div class="key gapkey" id="gapkey" role="group" aria-label="How gaps are drawn"></div>
 
   <div id="content">
@@ -92,7 +93,7 @@
 
     <section aria-labelledby="freq-title" id="sec-freq">
       <h2 id="freq-title">How long was grid frequency outside its limits?</h2>
-      <p class="note">Each column is the number of seconds in that day when frequency was outside 49.8 to 50.2 Hz. The readout also gives the day's lowest and highest frequency in Hz.</p>
+      <p class="note">Each column is about how many seconds in that day the frequency was outside 49.8 to 50.2 Hz, counted from readings 15 seconds apart. The readout also gives the day's lowest and highest frequency in Hz.</p>
       <figure class="chart">
         <p class="panel-label">Seconds outside the limits, per day</p>
         <div class="placeholder ph-freq" id="freq-empty">Loading…</div>
@@ -106,6 +107,7 @@
   <footer id="footer"></footer>
 </main>
 
+<script src="dashboard-core.js"></script>
 <script src="dashboard.js"></script>
 </body>
 </html>

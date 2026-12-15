@@ -19,7 +19,10 @@ const EXPORT_ERRORS = {
   io: 'the data files could not be written',
   other: 'something unexpected went wrong',
 };
-const NOT_ENDORSED = 'This is an independent project, not endorsed by Elexon or NESO.';
+const NOT_LOADED = 'Dashboard data could not be loaded.';
+const {
+  num, dayLabel, weekday, ukWhen, niceScale, ticksOf, SERIES, statusText, noteOf, defaultIndex,
+} = DashboardCore;
 
 const $ = id => document.getElementById(id);
 const el = (tag, attrs = {}, text) => {
@@ -35,29 +38,6 @@ const S = (tag, attrs = {}, parent, text) => {
   if (parent) parent.append(n);
   return n;
 };
-const num = (v, d = 0) => v == null ? 'not available'
-  : Number(v).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
-const UK_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' });
-const ukDateOf = iso => UK_DATE.format(new Date(iso));
-const DAY_PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
-const dayLabel = (date, long) => {
-  const p = Object.fromEntries(DAY_PARTS.formatToParts(new Date(date + 'T12:00:00Z')).map(x => [x.type, x.value]));
-  return long ? `${p.weekday} ${p.day} ${p.month}` : `${p.day} ${p.month}`;
-};
-const weekday = date => new Date(date + 'T12:00:00Z').getUTCDay();
-const addDays = (date, n) => new Date(Date.parse(date + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-const ukWhen = iso => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
-const rows = f => f.rows.map(r => Object.fromEntries(f.columns.map((c, i) => [c, r[i]])));
-const niceScale = (max, maxTicks) => {
-  for (const mag of [1, 10, 100, 1000, 10000, 100000]) {
-    for (const m of [1, 2, 5]) {
-      const step = m * mag;
-      if (Math.ceil(max / step) <= maxTicks) return { max: Math.ceil(max / step) * step, step };
-    }
-  }
-  return { max: Math.ceil(max), step: Math.ceil(max / maxTicks) };
-};
-const ticksOf = sc => Array.from({ length: Math.round(sc.max / sc.step) + 1 }, (_, i) => i * sc.step);
 
 /* ------------------------------------------------------------------ loading */
 
@@ -87,80 +67,11 @@ async function getDataFile(name, generatedAt) {
 /* ------------------------------------------------------------------ the data model */
 
 const M = { meta: null, status: null, files: {}, failed: new Set(), range: 30 };
-let model = null; // built from M by buildModel()
-
-function buildModel() {
-  const meta = M.meta;
-  const missing = new Set(meta.days.missing);
-  const incomplete = new Map(meta.days.incomplete.map(d => [d.date, d]));
-  const daily = new Map(M.files.daily ? rows(M.files.daily).map(r => [r.settlement_date, r]) : []);
-  const byDay = new Map();
-  if (M.files.half) {
-    for (const r of rows(M.files.half)) {
-      let d = byDay.get(r.settlement_date);
-      if (!d) byDay.set(r.settlement_date, d = { n: 0, wind: 0, renewable: 0, nuclear: 0, gas: 0, total: 0, demand: 0, nd: 0 });
-      d.n++;
-      d.wind += r.wind_mw; d.renewable += r.renewable_mw; d.nuclear += r.nuclear_mw; d.gas += r.gas_mw; d.total += r.total_generation_mw;
-      if (r.demand_mw != null) { d.demand += r.demand_mw; d.nd++; }
-    }
-  }
-  const freqDay = new Map();
-  if (M.files.freq) {
-    for (const r of rows(M.files.freq)) {
-      const date = ukDateOf(r.period_start);
-      let d = freqDay.get(date);
-      if (!d) freqDay.set(date, d = { min: 99, max: 0, secs: 0 });
-      d.min = Math.min(d.min, r.min_hz); d.max = Math.max(d.max, r.max_hz); d.secs += r.seconds_outside_operational_limits;
-    }
-  }
-  model = {
-    today: meta.days.today.date, missing, incomplete, daily, byDay, freqDay,
-    carbon: M.files.carbon ? rows(M.files.carbon) : [],
-    err: M.files.err ? rows(M.files.err) : [],
-  };
-}
-
-function dayModel(date) {
-  const t = model.today;
-  const has = model.daily.has(date) || model.byDay.has(date);
-  const status = date === t ? 'today' : model.missing.has(date) ? 'missing'
-    : model.incomplete.has(date) ? 'incomplete' : has ? 'ok' : 'missing';
-  const m = { date, status, present: null, expected: null };
-  if (status === 'missing') return m;
-  const ds = model.daily.get(date), h = model.byDay.get(date), f = model.freqDay.get(date);
-  if (status === 'today') { m.present = M.meta.days.today.periods_present; m.expected = M.meta.days.today.periods_expected; }
-  else if (status === 'incomplete') { const i = model.incomplete.get(date); m.present = i.periods_present; m.expected = i.periods_expected; }
-  if (ds) {
-    if (m.present == null) { m.present = ds.periods_present; m.expected = ds.periods_expected; }
-    m.windShare = ds.wind_share_pct; m.carbon = ds.avg_gb_carbon_gco2_kwh; m.peak = ds.peak_demand_mw;
-  }
-  if (h) {
-    const avg = k => h[k] / h.n;
-    m.mix = { wind: avg('wind'), renew: avg('renewable') - avg('wind'), nuclear: avg('nuclear'), gas: avg('gas'), other: avg('total') - avg('renewable') - avg('nuclear') - avg('gas') };
-    m.total = avg('total'); m.demand = h.nd ? h.demand / h.nd : null; m.sumWind = h.wind; m.sumTotal = h.total;
-  }
-  if (f) m.freq = f;
-  return m;
-}
-const rangeDates = n => Array.from({ length: n }, (_, i) => addDays(model.today, i - n + 1));
-const defaultIndex = days => {
-  for (let i = days.length - 1; i >= 0; i--) if (days[i].status === 'ok' || days[i].status === 'incomplete') return i;
-  return days.length - 1;
-};
-const statusText = d => ({
-  missing: 'No data for this day.',
-  today: `Today so far: ${d.present} of ${d.expected} half hours loaded.`,
-  incomplete: d.present === d.expected
-    ? `Flagged as incomplete by the data checks: all ${d.present} half hours are there, but fewer fuel types reported than the day before.`
-    : `Some data is missing: ${d.present} of ${d.expected} half hours.`,
-  ok: '',
-}[d.status]);
-const noteOf = d => statusText(d).replace(/^No data.*/, 'No data');
+let model = null; // built from M by DashboardCore.makeModel()
 
 /* ------------------------------------------------------------------ drawing helpers */
 
 let uid = 0;
-const SERIES = [['wind', 'Wind', 'c-wind'], ['renew', 'Other renewables', 'c-renew'], ['nuclear', 'Nuclear', 'c-nuclear'], ['gas', 'Gas', 'c-gas'], ['other', 'Other', 'c-other']];
 
 /* A time panel: one slot per day. Gaps are drawn here, the same way in every chart. */
 function timePanel(host, days, o) {
@@ -283,12 +194,7 @@ function drawMix(days) {
   const H = innerWidth < 640 ? 200 : 264;
   const top = Math.max(...days.map(d => Math.max(d.total || 0, d.demand || 0)));
   const sc = niceScale(top, 4);
-  const fill = (d, byKey) => {
-    const lead = `${dayLabel(d.date, true)}: `;
-    if (!d.mix) return ro(lead, statusText(d), byKey);
-    const mix = SERIES.map(([k, n]) => `${n.toLowerCase()} ${num(d.mix[k])}`).join(', ');
-    ro(lead, `average metered generation ${num(d.total)} MW (${mix}). Demand averaged ${num(d.demand)} MW${d.peak ? `, peaking at ${num(d.peak)} MW` : ''}. ${statusText(d)}`, byKey);
-  };
+  const fill = (d, byKey) => ro(`${dayLabel(d.date, true)}: `, DashboardCore.mixReadout(d), byKey);
   const show = (i, byKey) => { panel.setGuide(i); fill(days[i == null ? defaultIndex(days) : i], byKey); };
   const panel = timePanel(host, days, {
     h: H, max: sc.max, ticks: ticksOf(sc), fmtTick: v => num(v), axis: true,
@@ -321,17 +227,9 @@ function drawMix(days) {
   });
   wire(host, days.length, () => defaultIndex(days), show, e => panel.indexAt(e.clientX));
   show(null);
-  host.setAttribute('aria-label', altMix(days));
+  host.setAttribute('aria-label', DashboardCore.altMix(days));
   tableFor($('mix-table'), [['Day'], ['Wind, MW', 1], ['Other renewables, MW', 1], ['Nuclear, MW', 1], ['Gas, MW', 1], ['Other, MW', 1], ['Demand, MW', 1], ['Note', 0, 1]],
     days.slice().reverse().map(d => [dayLabel(d.date, true), ...(d.mix ? SERIES.map(([k]) => num(d.mix[k])) : ['', '', '', '', '']), d.demand != null ? num(d.demand) : '', noteOf(d)]));
-}
-function altMix(days) {
-  const ok = days.filter(d => d.mix);
-  const avg = k => ok.reduce((s, d) => s + d.mix[k], 0) / ok.length;
-  const gaps = days.filter(d => d.status === 'missing').length;
-  return `Stacked columns, one per day, ${dayLabel(days[0].date)} to ${dayLabel(days[days.length - 1].date)}: average metered generation in MW by fuel group, with a line for demand. `
-    + `Over these days wind averaged ${num(avg('wind'))} MW, gas ${num(avg('gas'))} MW and nuclear ${num(avg('nuclear'))} MW.`
-    + (gaps ? ` ${gaps} day${gaps > 1 ? 's have' : ' has'} no data.` : '') + ' The same numbers are in the table below.';
 }
 
 /* ------------------------------------------------------------------ chart 2: wind share above carbon, one time axis */
@@ -344,9 +242,8 @@ function drawWindCarbon(days) {
   const small = innerWidth < 640, HP = small ? 110 : 128;
   const cmax = niceScale(Math.max(...days.map(d => d.carbon || 0)), 4);
   const fill = (i, byKey) => {
-    const d = days[i], lead = `${dayLabel(d.date, true)}: `;
-    if (d.windShare == null) return ro(lead, statusText(d), byKey);
-    ro(lead, `wind supplied ${num(d.windShare, 1)}% of metered generation. Carbon intensity averaged ${num(d.carbon)} gCO2/kWh (NESO forecast). ${statusText(d)}`, byKey);
+    const d = days[i];
+    ro(`${dayLabel(d.date, true)}: `, DashboardCore.wcReadout(d), byKey);
   };
   const guides = [];
   const sync = (i, byKey) => { guides.forEach(p => p.setGuide(i)); fill(i == null ? defaultIndex(days) : i, byKey); };
@@ -369,39 +266,23 @@ function drawWindCarbon(days) {
   guides.push(pw, pc);
   wire(box, days.length, () => defaultIndex(days), sync, e => pw.indexAt(e.clientX));
   sync(null);
-  const ok = days.filter(d => d.windShare != null);
-  const mean = k => ok.reduce((s, d) => s + d[k], 0) / ok.length;
-  const hi = ok.reduce((a, d) => d.windShare > a.windShare ? d : a), lo = ok.reduce((a, d) => d.windShare < a.windShare ? d : a);
-  box.setAttribute('aria-label', `Two aligned column charts, one column per day, ${dayLabel(days[0].date)} to ${dayLabel(days[days.length - 1].date)}. Top: wind share of metered generation, averaging ${num(mean('windShare'), 0)}%, from ${num(lo.windShare, 0)}% on ${dayLabel(lo.date)} to ${num(hi.windShare, 0)}% on ${dayLabel(hi.date)}. Bottom: GB carbon intensity (NESO forecast), averaging ${num(mean('carbon'))} gCO2/kWh. The same numbers are in the table below.`);
+  box.setAttribute('aria-label', DashboardCore.altWindCarbon(days));
   tableFor($('wc-table'), [['Day'], ['Wind share, %', 1], ['Carbon, gCO2/kWh', 1], ['Note', 0, 1]],
-    days.slice().reverse().map(d => [dayLabel(d.date, true), d.windShare != null ? num(d.windShare, 1) : '', d.carbon != null ? num(d.carbon) : '', noteOf(d)]));
+    days.slice().reverse().map(d => [dayLabel(d.date, true), d.windShare != null ? num(d.windShare, 1) : '', d.carbon != null ? num(d.carbon) : '', DashboardCore.wcNote(d)]));
 }
 
 /* ------------------------------------------------------------------ chart 3: carbon by region */
 
 function drawRegions(days) {
   if (M.failed.has('carbon')) return showChart('region', UPDATING);
-  const from = days[0].date, to = days[days.length - 1].date;
-  const agg = new Map();
-  for (const r of model.carbon) {
-    if (r.forecast_date < from || r.forecast_date > to) continue; // forecast days after today are not shown
-    let a = agg.get(r.region_id);
-    if (!a) agg.set(r.region_id, a = { id: r.region_id, w: 0, s: 0, min: 1e9, max: 0 });
-    a.w += r.half_hours; a.s += r.avg_gco2_kwh * r.half_hours;
-    a.min = Math.min(a.min, r.min_gco2_kwh); a.max = Math.max(a.max, r.max_gco2_kwh);
-  }
-  const info = new Map(M.meta.regions.map(r => [r.id, r]));
-  const list = [...agg.values()].filter(a => info.has(a.id)).map(a => ({ ...a, avg: a.s / a.w, name: info.get(a.id).name, aggregate: info.get(a.id).is_aggregate }));
-  if (!list.length) return showChart('region', noData('regional carbon'));
+  const st = DashboardCore.regionStats(model, days);
+  if (!st.regions.length) return showChart('region', noData('regional carbon'));
   showChart('region', null);
   const host = $('region-plot'), ro = readoutFn($('region-readout'));
   const W0 = Math.floor(host.clientWidth), narrow = W0 < 560;
-  const regions = list.filter(r => !r.aggregate).sort((a, b) => a.avg - b.avg);
-  const nations = [18, 16, 15, 17].map(id => list.find(r => r.id === id)).filter(Boolean);
-  const gb = list.find(r => r.id === 18);
-  const all = [...regions, ...nations];
+  const { regions, all, gb } = st;
   const sc = niceScale(Math.max(...all.map(r => r.max)), 5);
-  const W = Math.max(280, W0), labelW = narrow ? 0 : 184, rowH = narrow ? 44 : 30, right = 40, top = 22, headH = 26;
+  const W = Math.max(280, W0), labelW = narrow ? 0 : 184, rowH = narrow ? 54 : 30, right = 40, top = 22, headH = 26;
   const px0 = labelW + 6 + (narrow ? 4 : 0), px1 = W - right, X = v => px0 + (px1 - px0) * v / sc.max;
   const yRow = i => top + (i < regions.length ? i * rowH : regions.length * rowH + headH + (i - regions.length) * rowH);
   const H = yRow(all.length - 1) + rowH + 26;
@@ -413,8 +294,8 @@ function drawRegions(days) {
   S('text', { x: 0, y: top + regions.length * rowH + 16, class: 'group-label' }, svg, 'GB and its nations');
   const sel = S('rect', { class: 'rowsel', x: 0, width: W, height: rowH, visibility: 'hidden' }, svg);
   all.forEach((r, i) => {
-    const yy = yRow(i), cy = yy + (narrow ? 28 : rowH / 2 - 1);
-    S('text', { x: 0, y: narrow ? yy + 14 : cy + 5, class: 'rowlabel' }, svg, r.name);
+    const yy = yRow(i), cy = yy + (narrow ? 36 : rowH / 2 - 1);
+    S('text', { x: 0, y: narrow ? yy + 15 : cy + 5, class: 'rowlabel' }, svg, r.name);
     S('line', { x1: X(r.min), x2: X(r.max), y1: cy, y2: cy, class: 'whisker' }, svg);
     S('line', { x1: X(r.min), x2: X(r.min), y1: cy - 4, y2: cy + 4, class: 'whisker' }, svg);
     S('line', { x1: X(r.max), x2: X(r.max), y1: cy - 4, y2: cy + 4, class: 'whisker' }, svg);
@@ -427,7 +308,7 @@ function drawRegions(days) {
     if (i == null) { sel.setAttribute('visibility', 'hidden'); i = 0; }
     else { sel.setAttribute('y', yRow(i) - (narrow ? 2 : 4)); sel.setAttribute('visibility', 'visible'); }
     const r = all[i];
-    ro(`${r.name}: `, `average ${num(r.avg)} gCO2/kWh (NESO forecast). Lowest half hour ${num(r.min)}, highest ${num(r.max)}. ${gb && r.id !== 18 ? `GB averaged ${num(gb.avg)}. ` : ''}Over ${days.length} days, ${dayLabel(from)} to ${dayLabel(to)}.`, byKey);
+    ro(`${r.name}: `, DashboardCore.regionReadout(r, st), byKey);
   };
   const idxAt = e => {
     const r = svg.getBoundingClientRect(), yy = e.clientY - r.top;
@@ -437,21 +318,15 @@ function drawRegions(days) {
   };
   wire(host, all.length, () => 0, fill, idxAt);
   fill(null);
-  host.setAttribute('aria-label', `Ranked dot plot of carbon intensity by region, ${days.length} days, from cleanest to most carbon-heavy. Cleanest: ${regions[0].name} at ${num(regions[0].avg)} gCO2/kWh. Highest: ${regions[regions.length - 1].name} at ${num(regions[regions.length - 1].avg)}. GB averaged ${gb ? num(gb.avg) : 'not available'}. All values are NESO forecasts. The same numbers are in the table below.`);
+  host.setAttribute('aria-label', DashboardCore.altRegions(st));
   tableFor($('region-table'), [['Region'], ['Average, gCO2/kWh', 1], ['Lowest half hour', 1], ['Highest half hour', 1]], all.map(r => [r.name, num(r.avg), num(r.min), num(r.max)]));
 }
 
 /* ------------------------------------------------------------------ chart 4: wind forecast error */
 
-const BUCKETS = [['0-6h', '0 to 6 hours ahead'], ['6-12h', '6 to 12 hours ahead'], ['12-24h', '12 to 24 hours ahead'], ['24h+', 'More than 24 hours ahead']];
 function drawErr(days) {
   if (M.failed.has('err')) return showChart('err', UPDATING);
-  const from = days[0].date, to = days[days.length - 1].date;
-  const per = BUCKETS.map(([key, name]) => {
-    const r = model.err.filter(x => x.horizon_bucket === key && x.forecast_for_date >= from && x.forecast_for_date <= to);
-    const n = r.reduce((s, x) => s + x.forecasts, 0);
-    return { key, name, days: r, n, mae: r.reduce((s, x) => s + x.mae_mw * x.forecasts, 0) / n, bias: r.reduce((s, x) => s + x.bias_mw * x.forecasts, 0) / n };
-  });
+  const st = DashboardCore.errStats(model, days), per = st.per;
   if (per.some(p => !p.n)) return showChart('err', noData('forecast'));
   showChart('err', null);
   const host = $('err-plot'), ro = readoutFn($('err-readout'));
@@ -477,30 +352,25 @@ function drawErr(days) {
   const fill = (i, byKey) => {
     if (i == null) { sel.setAttribute('visibility', 'hidden'); i = 0; }
     else { sel.setAttribute('y', top + i * rowH - 3); sel.setAttribute('visibility', 'visible'); }
-    const p = per[i], worst = p.days.reduce((a, x) => x.mae_mw > a.mae_mw ? x : a);
-    ro(`${p.name}: `, `forecasts were off by ${num(p.mae)} MW on average (mean absolute error, ${num(p.n)} hourly forecasts over ${days.length} days). They ran ${num(Math.abs(p.bias))} MW too ${p.bias >= 0 ? 'high' : 'low'} on average. The worst day was ${dayLabel(worst.forecast_for_date, true)} at ${num(worst.mae_mw)} MW.`, byKey);
+    ro(`${per[i].name}: `, DashboardCore.errReadout(per[i]), byKey);
   };
   const idxAt = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(per.length - 1, Math.floor((e.clientY - r.top - top) / rowH))); };
   wire(host, per.length, () => 0, fill, idxAt);
   fill(null);
-  host.setAttribute('aria-label', `Bars and dots for four forecast horizons over ${days.length} days. Bars show the average error in MW; each dot is one day. Errors range from ${num(per[0].mae)} MW for forecasts made up to 6 hours ahead to ${num(per[3].mae)} MW for forecasts made more than 24 hours ahead. The same numbers are in the table below.`);
+  host.setAttribute('aria-label', DashboardCore.altErr(st));
   tableFor($('err-table'), [['How far ahead'], ['Mean absolute error, MW', 1], ['Mean error, MW (forecast minus metered)', 1], ['Forecasts', 1]], per.map(p => [p.name, num(p.mae), num(p.bias), num(p.n)]));
 }
 
 /* ------------------------------------------------------------------ chart 5: frequency */
 
-function drawFreq(days) {
+function drawFreq(allDays) {
   if (M.failed.has('freq')) return showChart('freq', UPDATING);
-  if (!days.some(d => d.freq)) return showChart('freq', noData('frequency'));
+  if (!allDays.some(d => d.freq)) return showChart('freq', noData('frequency'));
   showChart('freq', null);
+  const days = DashboardCore.freqDays(allDays); // gaps here come from the readings, not from the generation data
   const host = $('freq-plot'), ro = readoutFn($('freq-readout'));
   const H = innerWidth < 640 ? 150 : 170;
-  const fill = (d, byKey) => {
-    const lead = `${dayLabel(d.date, true)}: `;
-    if (!d.freq) return ro(lead, statusText(d), byKey);
-    const s = d.freq.secs, t = s >= 120 ? `${num(s / 60, 1)} minutes` : `${s} seconds`;
-    ro(lead, `${s ? `outside 49.8 to 50.2 Hz for ${t}` : 'inside 49.8 to 50.2 Hz all day'}. Lowest ${num(d.freq.min, 2)} Hz, highest ${num(d.freq.max, 2)} Hz. ${statusText(d)}`, byKey);
-  };
+  const fill = (d, byKey) => ro(`${dayLabel(d.date, true)}: `, DashboardCore.freqReadout(d), byKey);
   const show = (i, byKey) => { panel.setGuide(i); fill(days[i == null ? defaultIndex(days) : i], byKey); };
   const sc = niceScale(Math.max(10, ...days.map(d => d.freq ? d.freq.secs : 0)), 4);
   const panel = timePanel(host, days, {
@@ -514,10 +384,9 @@ function drawFreq(days) {
   });
   wire(host, days.length, () => defaultIndex(days), show, e => panel.indexAt(e.clientX));
   show(null);
-  const ok = days.filter(d => d.freq), worst = ok.reduce((a, d) => d.freq.secs > a.freq.secs ? d : a);
-  host.setAttribute('aria-label', `Column chart, one column per day, ${dayLabel(days[0].date)} to ${dayLabel(days[days.length - 1].date)}: seconds each day that grid frequency was outside 49.8 to 50.2 Hz. The most was ${worst.freq.secs} seconds on ${dayLabel(worst.date)}; the lowest frequency on any day was ${num(Math.min(...ok.map(d => d.freq.min)), 2)} Hz. The same numbers are in the table below.`);
-  tableFor($('freq-table'), [['Day'], ['Seconds outside 49.8 to 50.2 Hz', 1], ['Lowest, Hz', 1], ['Highest, Hz', 1], ['Note', 0, 1]],
-    days.slice().reverse().map(d => [dayLabel(d.date, true), d.freq ? String(d.freq.secs) : '', d.freq ? num(d.freq.min, 2) : '', d.freq ? num(d.freq.max, 2) : '', noteOf(d)]));
+  host.setAttribute('aria-label', DashboardCore.altFreq(days));
+  tableFor($('freq-table'), [['Day'], ['About seconds outside 49.8 to 50.2 Hz', 1], ['Lowest, Hz', 1], ['Highest, Hz', 1], ['Note', 0, 1]],
+    days.slice().reverse().map(d => [dayLabel(d.date, true), d.freq ? String(d.freq.secs) : '', d.freq ? num(d.freq.min, 2) : '', d.freq ? num(d.freq.max, 2) : '', DashboardCore.freqNote(d)]));
 }
 
 /* ------------------------------------------------------------------ the rest of the page */
@@ -544,12 +413,7 @@ function gapKey(days) {
     }
     return s;
   };
-  const t = days.find(d => d.status === 'today');
-  const items = [];
-  if (days.some(d => d.status === 'missing')) items.push(['missing', 'No data for the day']);
-  if (days.some(d => d.status === 'incomplete')) items.push(['incomplete', 'Some data missing for the day']);
-  if (t) items.push(['today', `Today so far (${t.present} of ${t.expected} half hours)`]);
-  for (const [kind, text] of items) {
+  for (const [kind, text] of DashboardCore.keyItems(days, M.files.freq ? DashboardCore.freqDays(days) : [])) {
     const s = el('span');
     s.append(glyph(kind), text);
     k.append(s);
@@ -575,17 +439,11 @@ function banner(staleHours) {
   slot.append(b);
 }
 
+/* The credit lines. Drawn first, so that they show even if a chart fails to draw. */
 function footer(full) {
   const f = $('footer');
   f.replaceChildren();
-  const seen = new Set();
-  const meta = M.meta;
-  let credits = meta ? [...meta.attribution] : (M.status && M.status.attribution) || [];
-  if (full) credits = credits.concat(...Object.keys(FILES).filter(k => M.files[k]).map(k => M.files[k].attribution));
-  if (!credits.length) credits = [{ text: NOT_ENDORSED }];
-  for (const a of credits) {
-    if (seen.has(a.text)) continue;
-    seen.add(a.text);
+  for (const a of DashboardCore.credits(M.meta, M.status, full ? M.files : {}, full)) {
     const p = el('p', {}, a.text + ' ');
     if (a.source_url) p.append(el('a', { href: a.source_url }, new URL(a.source_url).hostname), ' ');
     if (a.url) p.append(el('a', { href: a.url }, a.licence));
@@ -601,51 +459,52 @@ function footer(full) {
     ul.append(li);
   }
   ul.append(el('li', {}, 'In your browser: daily averages for the generation chart, daily lowest and highest frequency, and the averages for the chosen number of days.'));
-  f.append(ul, el('p', {}, `Page data generated ${ukWhen(meta.generated_at)} (UK time).`));
+  f.append(ul, el('p', {}, `Page data generated ${ukWhen(M.meta.generated_at)} (UK time).`));
 }
 
 function stopped(title, detailParts) { // the page is only a headline
   $('headline-title').textContent = title;
   $('headline-detail').replaceChildren(...detailParts);
   $('controls').hidden = true;
+  $('range-note').hidden = true;
   $('gapkey').hidden = true;
   $('content').hidden = true;
   footer(false);
 }
+const brokenPage = () => stopped(NOT_LOADED, ['The page could not use the data files. Reload the page to try again. If it keeps failing, ', el('a', { href: 'index.html' }, 'open the pipeline status page'), '.']);
 
 function render() {
-  const days = rangeDates(M.range).map(dayModel);
+  footer(true);
+  const days = DashboardCore.buildDays(model, M.range);
   $('controls').hidden = false;
   $('gapkey').hidden = false;
   $('content').hidden = false;
+  const note = $('range-note');
+  note.hidden = !model.first;
+  if (model.first) note.textContent = `Data starts ${dayLabel(model.first)}`;
   const empty = !Object.keys(FILES).some(k => M.files[k] && M.files[k].rows.length);
   const ht = $('headline-title'), hd = $('headline-detail');
   if (empty && !M.failed.size) {
     ht.textContent = 'No data to show yet.';
     hd.replaceChildren('The pipeline has not loaded any generation data. ', el('a', { href: 'index.html' }, 'Open the pipeline status page'));
   } else {
-    const ok = days.filter(d => d.sumTotal);
-    if (ok.length) {
-      const share = 100 * ok.reduce((a, d) => a + d.sumWind, 0) / ok.reduce((a, d) => a + d.sumTotal, 0);
-      const withDemand = ok.filter(d => d.demand != null), dem = withDemand.reduce((a, d) => a + d.demand, 0) / withDemand.length;
-      const cs = days.filter(d => d.carbon != null), car = cs.reduce((a, d) => a + d.carbon, 0) / cs.length;
-      ht.textContent = `Wind supplied ${num(share, 0)}% of GB's metered generation in the last ${M.range} days.`;
-      hd.textContent = `Share of transmission-metered generation (most solar not included). Over the same days, demand averaged ${num(dem)} MW and carbon intensity averaged ${num(car)} gCO2/kWh (NESO forecast).`;
-    } else {
-      ht.textContent = M.failed.has('half') ? 'Chart data is being updated.' : `No generation data for the last ${M.range} days.`;
-      hd.textContent = M.failed.has('half') ? 'Reload in a minute.' : '';
-    }
+    const h = DashboardCore.headline(days, M.range, M.failed.has('half'));
+    ht.textContent = h.title;
+    hd.textContent = h.detail;
   }
   gapKey(days);
   drawMix(days); drawWindCarbon(days); drawRegions(days); drawErr(days); drawFreq(days);
-  footer(true);
+}
+/* A page that fails half way shows the message, not a half-drawn page. */
+function safeRender() {
+  try { render(); } catch (error) { brokenPage(); }
 }
 
 function setRange(n, writeHash) {
   M.range = n;
   document.querySelectorAll('.range input').forEach(i => { i.checked = Number(i.value) === n; });
   if (writeHash) history.replaceState(null, '', `#d=${n}`);
-  if (model) render();
+  if (model) safeRender();
 }
 const rangeFromHash = () => { const m = /^#d=(7|30|90)$/.exec(location.hash); return m ? Number(m[1]) : 30; };
 
@@ -662,24 +521,33 @@ async function start() {
     const message = /returned HTTP (\d+)/.exec(String(metaResult.reason && metaResult.reason.message));
     const what = message ? `data/meta.json returned HTTP ${message[1]}.` : 'data/meta.json could not be fetched.';
     banner(0);
-    return stopped('Dashboard data could not be loaded.', [`${what} Reload the page to try again. If it keeps failing, `, el('a', { href: 'index.html' }, 'open the pipeline status page'), '.']);
+    return stopped(NOT_LOADED, [`${what} Reload the page to try again. If it keeps failing, `, el('a', { href: 'index.html' }, 'open the pipeline status page'), '.']);
   }
   M.meta = metaResult.value;
-  const age = (Date.now() - Date.parse(M.meta.generated_at)) / 3.6e6;
   if (M.meta.export_error) {
     banner(0);
     const why = EXPORT_ERRORS[M.meta.export_error] || EXPORT_ERRORS.other;
     return stopped('Dashboard data could not be updated.', [`The latest run could not write the chart data (${why}). The pipeline itself may still be running. The charts will return after the next successful hourly run. `, el('a', { href: 'index.html' }, 'Open the pipeline status page')]);
   }
-  banner(age > STALE_HOURS ? Math.floor(age) : 0);
-  const wanted = Object.keys(FILES).filter(k => {
-    const entry = M.meta.files.find(f => f.name === FILES[k]);
-    return !(entry && entry.missing); // a table that does not exist yet has no rows to fetch
-  });
-  const loaded = await Promise.all(wanted.map(k => getDataFile(FILES[k], M.meta.generated_at)));
-  wanted.forEach((k, i) => { if (loaded[i]) M.files[k] = loaded[i]; else M.failed.add(k); });
-  buildModel();
-  render();
+  if (M.meta.schema_version !== DashboardCore.SCHEMA_VERSION) { // a page and data that do not match
+    banner(0);
+    return stopped(NOT_LOADED, ['These data files are in a format this page does not know. Reload the page to get the newest version. If it keeps failing, ', el('a', { href: 'index.html' }, 'open the pipeline status page'), '.']);
+  }
+  try {
+    const age = (Date.now() - Date.parse(M.meta.generated_at)) / 3.6e6;
+    banner(age > STALE_HOURS ? Math.floor(age) : 0);
+    const wanted = Object.keys(FILES).filter(k => {
+      const entry = M.meta.files.find(f => f.name === FILES[k]);
+      return !(entry && entry.missing); // a table that does not exist yet has no rows to fetch
+    });
+    const loaded = await Promise.all(wanted.map(k => getDataFile(FILES[k], M.meta.generated_at)));
+    wanted.forEach((k, i) => { if (loaded[i]) M.files[k] = loaded[i]; else M.failed.add(k); });
+    model = DashboardCore.makeModel(M.meta, M.files);
+    render();
+  } catch (error) {
+    model = null;
+    return brokenPage();
+  }
   if (typeof ResizeObserver === 'function') {
     let width = $('content').clientWidth, timer;
     new ResizeObserver(() => {
@@ -687,7 +555,7 @@ async function start() {
       if (now === width || !now) return;
       width = now;
       clearTimeout(timer);
-      timer = setTimeout(() => { if (model && !$('content').hidden) render(); }, 120);
+      timer = setTimeout(() => { if (model && !$('content').hidden) safeRender(); }, 120);
     }).observe($('content'));
   }
 }

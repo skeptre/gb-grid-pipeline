@@ -1,8 +1,8 @@
-"""The dashboard page (dashboard.html, dashboard.js, dashboard.css): every file it uses ships,
-it loads nothing from other sites, it has no inline code, it asks only for status.json and
-data/*.json, it never puts text into the page as HTML, and its script is valid. Like the status
-page, these are checks on the files. The look is checked in a browser (screenshots) and with
-a scripted DOM (jsdom)."""
+"""The dashboard page (dashboard.html, dashboard-core.js, dashboard.js, dashboard.css): every
+file it uses ships, it loads nothing from other sites, it has no inline code, it asks only for
+status.json and data/*.json, it never puts text into the page as HTML, and its scripts are valid.
+Like the status page, these are checks on the files. The calculations and wording are tested by
+running them in node (test_dashboard_core.py); the look is checked in a browser (screenshots)."""
 import os
 import re
 import shutil
@@ -21,14 +21,14 @@ SECTIONS = ('mix', 'wc', 'region', 'err', 'freq')
 # script must use them.
 COLUMNS_USED = {
     'halfhourly_90d.json': ['settlement_date', 'demand_mw', 'total_generation_mw', 'wind_mw',
-                            'gas_mw', 'nuclear_mw', 'renewable_mw'],
+                            'gas_mw', 'nuclear_mw', 'renewable_mw', 'gb_carbon_gco2_kwh'],
     'daily_summary.json': ['settlement_date', 'periods_present', 'periods_expected',
                            'wind_share_pct', 'avg_gb_carbon_gco2_kwh', 'peak_demand_mw'],
     'carbon_regional_daily.json': ['forecast_date', 'region_id', 'avg_gco2_kwh', 'min_gco2_kwh',
                                    'max_gco2_kwh', 'half_hours'],
     'wind_forecast_error_daily.json': ['forecast_for_date', 'horizon_bucket', 'forecasts',
                                        'mae_mw', 'bias_mw'],
-    'frequency_halfhourly_90d.json': ['period_start', 'min_hz', 'max_hz',
+    'frequency_halfhourly_90d.json': ['period_start', 'min_hz', 'max_hz', 'readings',
                                       'seconds_outside_operational_limits'],
 }
 
@@ -64,12 +64,16 @@ def elements(path: Path) -> list[tuple[str, dict]]:
 
 
 def script(site: Path) -> str:
-    return (site / 'dashboard.js').read_text(encoding='utf-8')
+    """All of the page's script: the core (calculations and wording) and the drawing code."""
+    return '\n'.join(
+        (site / name).read_text(encoding='utf-8') for name in ('dashboard-core.js', 'dashboard.js')
+    )
 
 
 def test_site_has_every_file_the_page_uses(site):
     page = parse(site / 'dashboard.html')
-    assert [url for _, url in page.loads] == ['status.css', 'dashboard.css', 'dashboard.js']
+    assert [url for _, url in page.loads] == [
+        'status.css', 'dashboard.css', 'dashboard-core.js', 'dashboard.js']
     for _, url in page.loads:
         assert (site / url).is_file(), url
     # Fonts come from status.css (linked first); dashboard.css adds none and uses no files.
@@ -164,9 +168,20 @@ def test_page_script_is_valid_javascript():
         if os.environ.get('CI') == 'true':
             pytest.fail('node is needed to check the page script, and CI has none')
         pytest.skip('node is not installed')
-    result = subprocess.run([node, '--check', str(PAGE_DIR / 'dashboard.js')],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
+    for name in ('dashboard-core.js', 'dashboard.js'):
+        result = subprocess.run([node, '--check', str(PAGE_DIR / name)],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, (name, result.stderr)
+
+
+def test_the_core_has_no_access_to_the_page_or_the_network(site):
+    core = (site / 'dashboard-core.js').read_text(encoding='utf-8')
+    core = re.sub(r'/\*.*?\*/', '', core, flags=re.S)  # the comment says what it does not do
+    for banned in ('document', 'window', 'location', 'history', 'fetch', 'innerWidth',
+                   'createElement', 'localStorage', 'setTimeout', 'addEventListener'):
+        assert not re.search(rf'\b{banned}\b', core), banned
+    assert core.count('const DashboardCore = ') == 1  # the one global
+    assert re.search(r'^const DashboardCore', core, re.M)
 
 
 def test_masthead_links_go_both_ways(site):
@@ -235,10 +250,10 @@ def test_copy_rules(site):
     assert 'NESO forecast' in html and 'NESO forecast' in js
     assert not re.search(r'(?i)measured (carbon|intensity)', html + js)
     # The spec's exact headline, detail and state texts.
-    for text in ("Wind supplied ${num(share, 0)}% of GB's metered generation in the last "
-                 '${M.range} days.',
-                 'Share of transmission-metered generation (most solar not included). '
-                 'Over the same days, demand averaged',
+    for text in ("Wind supplied ${num(share, 0)}% of GB's metered generation "
+                 '${spanIn(days, range)}.',
+                 'Share of transmission-metered generation (most solar not included).',
+                 'Data starts ${dayLabel(model.first)}', 'Today: no data yet',
                  'Dashboard data could not be updated.', 'Dashboard data could not be loaded.',
                  'No data to show yet.', 'Loading data…', 'Open the pipeline status page',
                  'Pipeline status: warning', 'Pipeline status: problem', 'Changes made to the data',
