@@ -24,6 +24,14 @@ Useful queries (connect with the settings in `.env.azure`):
 SELECT run_id, started_at, trigger, status, rows_inserted, error_message
 FROM ops.pipeline_runs ORDER BY started_at DESC LIMIT 10;
 
+-- error_message lists each failed part as "<part> [<category>]: <text>", for example
+--   fuelhh [api_error]: 2 of 4 windows failed, 2 skipped after 2 failures in a row; first: ...
+-- Categories: api_error (the data service did not answer), bad_response (it sent a shape
+-- the pipeline does not understand), storage (the raw file could not be saved), database,
+-- interrupted (cancelled), gap (no new data for 14 days), other. Parts: a source name,
+-- run (the whole run) or forced (the alert test). The status page shows only the part
+-- and the category, never the text.
+
 -- What each API call returned in the last run
 SELECT source, window_start, window_end, rows_fetched, rows_inserted, rows_quarantined
 FROM ops.ingest_batches
@@ -112,7 +120,21 @@ Other warnings (frequency limits, a new fuel type) do not.
 A source with no rows at all on a finished day is not a gap for the big-gap
 check: `assert_no_missing_recent_days` catches it and fails the run.
 
-**It means:** the data broke a rule. Every failing test saves its rows in
+**A model could not be built.** The status page then says "Data loaded, but N
+models could not be built" and names them. dbt skipped every test that depends
+on those models, so the test counts alone look fine. The reason is in the dbt
+log of the "Build and test the models" step. The results are also stored:
+
+```sql
+SELECT unique_id, status, message FROM ops.dbt_test_results
+WHERE resource_type IN ('model', 'seed', 'snapshot') AND status IN ('error', 'runtime error')
+ORDER BY ran_at DESC LIMIT 10;
+```
+
+The page's test counts and pass rate cover tests and unit tests only. Models,
+seeds and snapshots are counted apart. Fix the model, then run the workflow again.
+
+**It means (for a failing test):** the data broke a rule. Every failing test saves its rows in
 schema `dq_failures`, one table per test, named after the test:
 
 ```sql
@@ -138,6 +160,12 @@ SELECT * FROM dq_failures.assert_expected_periods_per_day;
 forecasts), even though the runs themselves worked. The API is up but
 serving old data, or every response repeats what is already stored.
 
+The status page shows the same limits. A source turns amber ("late") after 2
+hours without new rows (6 for wind forecasts), and red ("stopped") after 6
+(12). Red also changes the headline to "Some data has stopped arriving", so the
+page does not say "Running normally" while data is missing. Amber is a warning
+only.
+
 **Do:** check the source's newest period on the status page and in the API.
 If the API really has nothing new, wait. If it does, look for rows in
 quarantine (below).
@@ -147,9 +175,15 @@ quarantine (below).
 **You see:** the status page shows records set aside in the last 24 hours.
 
 ```sql
-SELECT reason, count(*), min(quarantined_at), max(quarantined_at)
+SELECT reason, count(*) AS records, sum(seen_count) AS times_seen,
+       min(quarantined_at) AS first_seen, max(last_seen_at) AS last_seen
 FROM ops.quarantine GROUP BY reason ORDER BY count(*) DESC;
 ```
+
+Each bad record is stored once, however often the look-back fetches it
+again: `seen_count` says how many times it was set aside, `quarantined_at` is
+when it was first seen and `last_seen_at` when it was last seen. The status
+page counts the different records seen in the last 24 hours.
 
 | Reason | Meaning |
 | --- | --- |
@@ -305,7 +339,10 @@ Not while a pipeline run is in progress: check the Actions tab first.
 
 Only if the change that added `fetched_at` (migration V004) has to be rolled
 back. A code revert alone is not enough: the old code does not write
-`fetched_at`, which cannot be empty, so every load would fail. In this order:
+`fetched_at`, which cannot be empty, so every load would fail. If the
+quarantine change (V005) is applied, undo that first
+([Undo the quarantine change (V005)](#undo-the-quarantine-change-v005)):
+`undo_v004.sql` refuses while a newer migration is applied. In this order:
 
 1. Make sure no pipeline run is in progress, or disable the workflow
    (Actions → Pipeline → Disable).
@@ -330,6 +367,43 @@ back. A code revert alone is not enough: the old code does not write
 7. Last resort: Azure point-in-time restore to before the merge (kept for 7
    days). It creates a new server, so `PGHOST` changes. Data after that point
    comes back with a backfill; the raw responses are also in Blob Storage.
+
+## What the status page headline means
+
+The headline is decided in Python when `status.json` is built (the first rule
+that matches wins). Where to look:
+
+| Headline | Go to |
+| --- | --- |
+| The last run failed. | The lines under it name the failed part and a category. See the table below |
+| The last run has not finished. | [The last run has not finished](#the-status-page-says-the-last-run-has-not-finished) |
+| No update for N hours. | [No update for N hours](#the-status-page-says-no-update-for-n-hours) |
+| Some data has stopped arriving. | [Stale data](#stale-data-check-data-freshness-is-red) |
+| Data loaded, but N models could not be built. | [Data test failed](#data-test-failed-build-and-test-the-models-is-red) |
+| Data loaded, but N data tests failed. | [Data test failed](#data-test-failed-build-and-test-the-models-is-red) |
+| Data loaded, but the data models were not rebuilt after the last run. | See below |
+| Running, but some data is late. | [Stale data](#stale-data-check-data-freshness-is-red) (amber is a warning only) |
+| Running, with N data test warnings. | [Data test failed](#data-test-failed-build-and-test-the-models-is-red) (warnings do not fail the run) |
+| Running normally. The data is up to date. | Nothing |
+
+**"The data models were not rebuilt after the last run"** means the newest dbt
+results are older than the newest run. After a normal hourly run it should
+not appear. It does appear (amber) after a run from your computer
+(`gridpipe run --trigger manual`) that was not followed by `dbt build`, until
+the next hourly run. The page is right: the data was loaded and not yet tested.
+
+| Category under "The last run failed" | Meaning | Go to |
+| --- | --- | --- |
+| api_error | The data service did not answer, or answered with an error | [A source failed](#a-source-failed-load-new-data-is-red) |
+| bad_response | The service sent data in a shape the pipeline does not understand | [A source failed](#a-source-failed-load-new-data-is-red) (`PayloadError`) |
+| storage | The raw response could not be saved to Blob Storage | The run log; check the storage account and the `Storage Blob Data Contributor` role |
+| database | The database could not be reached or refused the data | [Database unreachable](#database-unreachable) |
+| interrupted | The run was cancelled before it finished | Nothing: the next run starts fresh |
+| gap | No new data for 14 days | [A source failed](#a-source-failed-load-new-data-is-red), the 14 days paragraph: run a backfill |
+| other | An unexpected error | The run log; `error_message` in `ops.pipeline_runs` has the text |
+
+The page never shows the error text. Read it in the run log or with the query
+at the top of this runbook.
 
 ## The status page says "The last run has not finished"
 
@@ -393,3 +467,92 @@ new data" is running. Check three things:
 
 Close the issue by hand afterwards if you do not want to wait for the next
 good run.
+
+## Before and after merging the quarantine change (V005)
+
+Migration V005 changes `ops.quarantine` so that each bad record is stored once
+(with `seen_count`, `quarantined_at` as first seen and `last_seen_at`). It
+merges the repeated rows that are already there. It touches no bronze table.
+
+**Before merging (read-only).** How big is the table?
+
+```sql
+SELECT count(*) AS rows, count(DISTINCT (source, reason, record)) AS records,
+       pg_size_pretty(pg_total_relation_size('ops.quarantine')) AS size
+FROM ops.quarantine;
+```
+
+**Time.** One table rewrite, one grouping, one delete and one index, on this
+table only, with the table locked until the end. If the lock cannot be had
+within 30 seconds the migration fails cleanly and the next hourly run tries
+again. These are estimates; they get replaced by measured times once taken:
+
+| Rows (different records) | On a laptop | On the Azure B1ms server |
+| --- | --- | --- |
+| 240,000 (1,400): about one month of one always-bad fuel type | about 5 s (estimate) | 15-60 s (estimate) |
+| 2,900,000 (17,500): about one year of the same | about 1 min (estimate) | 3-10 min (estimate) |
+
+Both fit the 30-minute job limit. A normal table (a few bad records, each
+repeated about 190 times in 8 days) is far smaller and takes about 2 seconds.
+
+**Above 1,000,000 rows,** run it by hand with the workflow disabled, so a job
+timeout cannot stop it half way (it would roll back, and nothing would be lost,
+but the hourly job would fail each hour):
+
+1. Actions → Pipeline → Disable workflow. Make sure no run is in progress.
+2. Load the settings from `.env.azure` (see "Before and after merging the
+   fetch-time change") and check the server:
+   `psql -c "select current_database(), inet_server_addr()"`.
+3. `uv run gridpipe --env-file .env.azure migrate`. It prints `applied: [5]`.
+4. Enable the workflow again.
+
+Expect up to the table's size in extra disk while it rewrites.
+
+**Order of work.** In production the migration is the "Apply database
+migrations" step of the hourly job, which runs before loading, and the workflow
+lets only one job run at a time, so nothing overlaps. Something outside the
+workflow (a backfill or replay from your computer) could. So: no run from your
+computer against Azure in the hour of the merge, and update your local checkout
+first. Old code on the new table fails its batch on the first repeated bad
+record (the batch rolls back and the raw file is kept).
+
+**After merging.** The next hourly run prints `applied: [5]`. Check:
+
+```sql
+SELECT count(*), sum(seen_count) FROM ops.quarantine;
+```
+
+## Undo the quarantine change (V005)
+
+Only if V005 has to be rolled back. A code revert alone is not enough: the old
+code inserts a row every time, and V005's unique key refuses the second copy of
+a bad record, so every batch with a repeated bad record would fail. In this order:
+
+1. Disable the workflow (Actions → Pipeline → Disable) and make sure no run is
+   in progress.
+2. Load the settings from `.env.azure` and check that you are on the Azure
+   server: `psql -c "select current_database(), inet_server_addr()"`.
+3. `psql -v ON_ERROR_STOP=1 -f scripts/undo_v005.sql`. The script is one
+   statement, so it completes or changes nothing. It refuses unless V005 is the
+   newest migration. **If the output has an `ERROR` line, nothing was changed.**
+4. Merge the revert of the code change.
+5. Enable the workflow again.
+
+Not restored: the duplicate rows V005 merged, and their counts. The old code
+works on the merged table. To undo V004 as well, undo V005 first.
+
+## Database size
+
+The status page and the "Build the status page" step of every run show the
+database size and the five largest tables, for example
+`database 1.2 GB; largest: bronze.elexon_freq 812.4 MB, ...`.
+
+The server's disk is 32 GB and does not grow by itself. A full disk makes the
+database read-only and every run fails. Nothing here prunes data
+automatically. So watch the number:
+
+- Plan a clean-up before about 25 GB (for example archive and delete old
+  `bronze.elexon_freq` rows, the largest table). Clean-up needs the owner's
+  decision.
+- Raising the disk size in the Azure portal is possible but cannot be
+  undone (disks do not shrink).
