@@ -1,11 +1,14 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import yaml
 
 from gridpipe.config import Settings
 from gridpipe.dbt_results import record_dbt_results
 from gridpipe.ingest import replay
-from gridpipe.status import build_status, write_site
-from tests.conftest import FIXTURES
+from gridpipe.status import FRESHNESS_HOURS, SOURCES, build_status, freshness, write_site
+from tests.conftest import FIXTURES, REPO_ROOT
 
 NOW = datetime(2026, 12, 9, 19, 5, tzinfo=UTC)
 T1 = datetime(2026, 12, 9, 18, 0, tzinfo=UTC)
@@ -173,3 +176,75 @@ def test_quarantine_counts_distinct_records_seen_in_24h(db_conn):
 
     assert quarantine['records_24h'] == 2
     assert {r['reason'] for r in quarantine['reasons_24h']} == {'old but seen again', 'new'}
+
+
+# ------------------------------------------------------------------ freshness
+
+HOUR = timedelta(hours=1)
+SECOND = timedelta(seconds=1)
+
+
+@pytest.mark.parametrize(
+    ('name', 'age', 'expected'),
+    [
+        ('fuelhh', 2 * HOUR, 'fresh'),            # exactly the warn limit: not over it
+        ('fuelhh', 2 * HOUR + SECOND, 'late'),
+        ('fuelhh', 6 * HOUR, 'late'),             # exactly the error limit: not over it
+        ('fuelhh', 6 * HOUR + SECOND, 'stale'),
+        ('windfor', 7 * HOUR, 'late'),
+        ('windfor', 12 * HOUR + SECOND, 'stale'),
+        ('freq', None, 'stale'),                  # nothing loaded yet
+    ],
+)
+def test_freshness(name, age, expected):
+    last = None if age is None else NOW - age
+    assert freshness(name, last, NOW) == expected
+
+
+def test_freshness_limits_match_dbt_sources_yml():
+    document = yaml.safe_load((REPO_ROOT / 'dbt' / 'models' / 'sources.yml').read_text())
+    bronze = next(s for s in document['sources'] if s['name'] == 'bronze')
+
+    def limits(config):
+        found = config['freshness']
+        assert found['warn_after']['period'] == found['error_after']['period'] == 'hour'
+        return found['warn_after']['count'], found['error_after']['count']
+
+    default = limits(bronze['config'])
+    from_dbt = {
+        table['name']: (
+            limits(table['config']) if 'freshness' in table.get('config', {}) else default
+        )
+        for table in bronze['tables']
+    }
+    ours = {SOURCES[name][0]: FRESHNESS_HOURS[name] for name in SOURCES}
+    assert set(ours) == set(from_dbt)  # every bronze table is covered
+    assert ours == from_dbt
+
+
+def test_build_status_marks_each_source(db_conn, tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    files = {
+        'fuelhh': 'fuelhh_2026-12-09.json',
+        'demand': 'demand_2026-12-09.json',
+        'windfor': 'windfor_2026-12-12T00_12.json',
+        'freq': 'freq_2026-12-12T00_01.json',
+    }
+    for name, fixture in files.items():
+        replay(settings, name, [FIXTURES / fixture], conn=db_conn, fetched_at=T1)
+    hours_ago = {'fuelhh': 1, 'demand': 3, 'windfor': 7, 'freq': 7}
+    for name, hours in hours_ago.items():
+        db_conn.execute(
+            f"UPDATE bronze.{SOURCES[name][0]} SET ingested_at = now() - interval '{hours} hours'"
+        )
+
+    sources = {s['name']: s for s in build_status(db_conn, now=datetime.now(UTC))['sources']}
+
+    assert {n: s['freshness'] for n, s in sources.items()} == {
+        'fuelhh': 'fresh', 'demand': 'late', 'windfor': 'late', 'freq': 'stale',
+        'carbon_regional': 'stale',  # no rows at all
+    }
+    windfor = sources['windfor']
+    assert (windfor['warn_after_hours'], windfor['error_after_hours']) == (6, 12)
+    assert sources['fuelhh']['label'] == 'Generation by fuel type'
+    assert sources['fuelhh']['about'] == 'Elexon FUELHH'

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -59,6 +59,44 @@ SOURCES: dict[str, tuple[str, str, tuple[str, ...]]] = {
     'freq': ('elexon_freq', 'measurement_time', ('measurement_time',)),
     'carbon_regional': ('carbon_regional', 'period_start', ('region_id', 'period_start')),
 }
+
+
+# name -> (label, what it is). The page shows these.
+SOURCE_LABELS: dict[str, tuple[str, str]] = {
+    'fuelhh': ('Generation by fuel type', 'Elexon FUELHH'),
+    'demand': ('Demand outturn', 'Elexon INDO and ITSDO'),
+    'windfor': ('Wind forecasts', 'Elexon WINDFOR'),
+    'freq': ('Grid frequency', 'Elexon FREQ, every 15 s'),
+    'carbon_regional': ('Regional carbon intensity', 'NESO forecast, 18 regions'),
+}
+
+# name -> (warn after, error after), in hours without new rows. These are the limits
+# in dbt/models/sources.yml (dbt's `source freshness`). They are copied here because the
+# package and the Docker image do not carry dbt/. A test compares the two and fails
+# when they differ.
+FRESHNESS_HOURS: dict[str, tuple[int, int]] = {
+    'fuelhh': (2, 6),
+    'demand': (2, 6),
+    'windfor': (6, 12),
+    'freq': (2, 6),
+    'carbon_regional': (2, 6),
+}
+
+
+def freshness(name: str, last_new_rows_at: datetime | None, now: datetime) -> str:
+    """'fresh', 'late' (past the warn limit) or 'stale' (past the error limit, or no rows).
+
+    The limits are strict, as in dbt: exactly 2 hours old is still fresh.
+    """
+    if last_new_rows_at is None:
+        return 'stale'
+    warn_after, error_after = FRESHNESS_HOURS[name]
+    age = now - last_new_rows_at
+    if age > timedelta(hours=error_after):
+        return 'stale'
+    if age > timedelta(hours=warn_after):
+        return 'late'
+    return 'fresh'
 
 
 def _json_value(value: Any) -> Any:
@@ -117,7 +155,9 @@ def _recent_runs(cur) -> list[dict]:
     return [_clean(row) for row in reversed(cur.fetchall())]
 
 
-def _source(cur, name: str, table: str, time_column: str, key: tuple[str, ...]) -> dict:
+def _source(
+    cur, now: datetime, name: str, table: str, time_column: str, key: tuple[str, ...]
+) -> dict:
     relation = sql.Identifier('bronze', table)
     cur.execute(
         sql.SQL(
@@ -145,7 +185,18 @@ def _source(cur, name: str, table: str, time_column: str, key: tuple[str, ...]) 
             """
         ).format(columns=columns, relation=relation, matches=matches)
     )
-    return {'name': name, **_clean(summary), **cur.fetchone()}
+    label, about = SOURCE_LABELS[name]
+    warn_after, error_after = FRESHNESS_HOURS[name]
+    return {
+        'name': name,
+        'label': label,
+        'about': about,
+        **_clean(summary),
+        **cur.fetchone(),
+        'freshness': freshness(name, summary['last_new_rows_at'], now),
+        'warn_after_hours': warn_after,
+        'error_after_hours': error_after,
+    }
 
 
 def _dbt(cur) -> dict | None:
@@ -273,7 +324,7 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         last_run = _last_run(cur)
         recent = _recent_runs(cur)
-        sources = [_source(cur, name, *details) for name, details in SOURCES.items()]
+        sources = [_source(cur, now, name, *details) for name, details in SOURCES.items()]
         dbt = _dbt(cur)
         quarantine = _quarantine(cur)
     return {
