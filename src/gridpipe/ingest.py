@@ -30,7 +30,13 @@ from gridpipe.config import Settings
 from gridpipe.http import fetch, make_client
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES, Source
-from gridpipe.storage import RawStore, fetched_at_from_key, make_store, raw_key
+from gridpipe.storage import (
+    RawStore,
+    fetched_at_from_key,
+    make_store,
+    raw_key,
+    source_folder_from_key,
+)
 from gridpipe.timeutil import UTC, Window, london_midnight_utc, split_window
 
 logger = logging.getLogger(__name__)
@@ -293,27 +299,58 @@ def backfill(
 
 def _read_raw_file(path: Path) -> object:
     data = path.read_bytes()
-    if path.suffix == '.gz':
+    if path.suffix.lower() == '.gz':
         data = gzip.decompress(data)
     return json.loads(data)
 
 
+REPLAY_FUTURE_LIMIT = timedelta(minutes=5)  # a fetch time later than now + this is refused
+
+
 def _expand_replay_paths(paths: Sequence[Path]) -> list[Path]:
-    """Files stay as they are. A folder becomes its *.json and *.json.gz files."""
+    """Files stay as they are. A folder becomes its .json and .json.gz files.
+
+    Only regular files are loaded. Symbolic links are refused, and so is
+    anything whose real path leaves the folder that was given.
+    """
     files: list[Path] = []
-    for path in map(Path, paths):
-        if path.is_dir():
-            found = sorted([*path.rglob('*.json'), *path.rglob('*.json.gz')])
+    for given in map(Path, paths):
+        if given.is_symlink():
+            raise ValueError(f'{given} is a symbolic link. Give the real file or folder.')
+        if given.is_dir():
+            root = given.resolve()
+            found = []
+            for path in given.rglob('*'):
+                if not path.name.lower().endswith(('.json', '.json.gz')):
+                    continue
+                if path.is_symlink():
+                    raise ValueError(f'{path} is a symbolic link. Replay does not follow links.')
+                if not path.is_file():
+                    continue
+                if not path.resolve().is_relative_to(root):
+                    raise ValueError(f'{path} is outside the folder {given}. Not replayed.')
+                found.append(path)
             if not found:
-                raise ValueError(f'{path} has no .json or .json.gz files to replay')
+                raise ValueError(f'{given} has no .json or .json.gz files to replay')
             files.extend(found)
         else:
-            files.append(path)
+            if not given.exists():
+                raise ValueError(f'{given} does not exist')
+            if not given.is_file():
+                raise ValueError(f'{given} is not a regular file')
+            files.append(given)
     return files
 
 
-def _replay_fetch_times(files: Sequence[Path], fetched_at: datetime | None) -> list[datetime]:
-    """The fetch time of each file, or ValueError. Nothing is written yet."""
+def _replay_plan(
+    files: Sequence[Path], fetched_at: datetime | None, source_name: str
+) -> list[tuple[datetime, Path]]:
+    """(fetch time, file) for every file, in loading order, or ValueError.
+
+    Nothing is written yet. Loading order is the fetch time, then the path,
+    across all the arguments.
+    """
+    now = datetime.now(UTC)
     if fetched_at is not None:
         if fetched_at.tzinfo is None:
             raise ValueError('--fetched-at needs a time zone, for example 2026-12-09T01:17:05Z')
@@ -327,8 +364,14 @@ def _replay_fetch_times(files: Sequence[Path], fetched_at: datetime | None) -> l
             raise ValueError(
                 f'{files[0]} already shows its fetch time in its path. Remove --fetched-at.'
             )
-    times = []
+    plan = []
     for path in files:
+        folder = source_folder_from_key(str(path))
+        if folder is not None and folder.lower() in SOURCES and folder.lower() != source_name:
+            raise ValueError(
+                f'{path} is in the folder {folder!r}, but the replay is for {source_name!r}. '
+                'Use --source with the folder\'s name.'
+            )
         moment = fetched_at_from_key(str(path)) or fetched_at
         if moment is None:
             raise ValueError(
@@ -336,8 +379,14 @@ def _replay_fetch_times(files: Sequence[Path], fetched_at: datetime | None) -> l
                 'that keeps the folders (.../yyyy/mm/dd/hhmmss_<start>_<end>.json.gz), '
                 'or give the time for this one file with --fetched-at 2026-12-09T01:17:05Z.'
             )
-        times.append(moment.astimezone(UTC))
-    return times
+        moment = moment.astimezone(UTC)
+        if moment > now + REPLAY_FUTURE_LIMIT:
+            raise ValueError(
+                f'{path}: the fetch time {moment:%Y-%m-%dT%H:%M:%SZ} is in the future. '
+                'Check the date in the path or in --fetched-at.'
+            )
+        plan.append((moment, path))
+    return sorted(plan, key=lambda item: (item[0], str(item[1])))
 
 
 def replay(
@@ -351,18 +400,19 @@ def replay(
     """Load saved raw responses (.json or .json.gz) again, without calling any API.
 
     `paths` are files or folders (a folder is searched for *.json and *.json.gz).
-    Each file is stored at the fetch time its path shows. A file whose path does
-    not show it needs `fetched_at`, and then only one file may be given. Any
-    problem raises ValueError before a run is recorded.
+    Each file is stored at the fetch time its path shows, and files are loaded in
+    fetch-time order. A file whose path does not show it needs `fetched_at`, and
+    then only one file may be given. Symbolic links, missing files, a folder of
+    another source, and fetch times more than 5 minutes ahead of now are refused.
+    Any problem raises ValueError before a run is recorded.
     """
     source = SOURCES[source_name]
-    files = _expand_replay_paths(paths)
-    times = _replay_fetch_times(files, fetched_at)
+    plan = _replay_plan(_expand_replay_paths(paths), fetched_at, source_name)
     conn = conn or psycopg.connect(autocommit=True)
     result = RunResult(run_id=start_run(conn, 'replay'), status='running')
     source_result = SourceResult(source.name)
     try:
-        for path, moment in zip(files, times, strict=True):
+        for moment, path in plan:
             body = path.read_bytes()
             parsed = source.parse(_read_raw_file(path))
             batch = load_batch(

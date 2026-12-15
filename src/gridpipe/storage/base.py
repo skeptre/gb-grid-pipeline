@@ -39,7 +39,15 @@ def raw_key(source: str, fetched_at: datetime, window: Window) -> str:
 # folder works. A decompressed file (.json) keeps the same name.
 _RAW_KEY_TIME = re.compile(
     r'(\d{4})[/\\](\d{2})[/\\](\d{2})[/\\](\d{2})(\d{2})(\d{2})'
-    r'_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(?:\.gz)?$'
+    r'_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(?:\.gz)?$',
+    re.IGNORECASE,
+)
+
+# The folder just before the year, which is the source name in a raw key.
+_RAW_KEY_SOURCE = re.compile(
+    r'(?:^|[/\\])([^/\\]+)[/\\]\d{4}[/\\]\d{2}[/\\]\d{2}[/\\]\d{6}'
+    r'_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(?:\.gz)?$',
+    re.IGNORECASE,
 )
 
 
@@ -57,3 +65,12 @@ def fetched_at_from_key(key: str) -> datetime | None:
         return datetime(year, month, day, hour, minute, second, tzinfo=UTC)
     except ValueError:
         return None
+
+
+def source_folder_from_key(key: str) -> str | None:
+    """The folder before the year in a raw key or path ('fuelhh' in fuelhh/2026/12/...).
+
+    None when the name does not look like a raw key, or has no folder before the year.
+    """
+    match = _RAW_KEY_SOURCE.search(key)
+    return match.group(1) if match else None
