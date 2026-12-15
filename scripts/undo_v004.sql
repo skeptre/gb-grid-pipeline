@@ -12,16 +12,22 @@
 --   3. Run this script with the database settings from .env.azure:
 --          psql -f scripts/undo_v004.sql
 --      No psql flags are needed. The whole script is ONE statement (one DO
---      block), so it either completes or changes nothing.
+--      block), so it either completes or changes nothing. Add
+--      -v ON_ERROR_STOP=1 to get a non-zero exit code when it refuses.
 --   4. Merge the revert of the code change.
 --   5. Enable the workflow again.
---   6. Backfill the UK days touched by replays since the merge. The undo
---      keeps the highest id of a repeated value, which can differ from the
---      value fetched last if a replay put an old file in late.
+--   6. The undo already makes the highest id the value fetched last (below),
+--      so a backfill is not needed for correctness. Rows it set aside are in
+--      ops.undo_v004_removed if you want to look at them.
 --
 -- WHAT IT DOES
 --   * Refuses to run unless V004 is the newest applied migration.
 --   * Refuses if ops.undo_v004_removed exists and is owned by someone else.
+--   * For every key it first sets aside the rows whose id is above the id of the
+--     row fetched last (a replayed older file gets a high id). The old code reads
+--     "newest" as "highest id", so after this the highest id IS the value fetched
+--     last. (The old code cannot store a value that is already stored under a
+--     lower id, so a backfill after the undo could not repair this.)
 --   * Where a (key, record_hash) pair is stored more than once (a value that
 --     came back: A, B, A), it keeps the row with the HIGHEST id, because the
 --     old code reads "newest" as "highest id". A@1, B@2, A@3 leaves ids 2 and 3.
@@ -63,6 +69,21 @@ BEGIN
         removed_at    timestamptz NOT NULL DEFAULT now()
     );
 
+    -- bronze.elexon_fuelhh: the old code reads "newest" as "highest id". Set aside every row
+    -- whose id is above the id of its key's newest row by (fetched_at, id), so
+    -- that the highest id left is the value fetched last (a replayed older file
+    -- got a high id but must not win).
+    CREATE TEMP TABLE undo_newest_elexon_fuelhh ON COMMIT DROP AS
+    SELECT DISTINCT ON (settlement_date, settlement_period, fuel_type) settlement_date, settlement_period, fuel_type, id
+    FROM bronze.elexon_fuelhh ORDER BY settlement_date, settlement_period, fuel_type, fetched_at DESC, id DESC;
+
+    INSERT INTO ops.undo_v004_removed (source_table, row_data)
+    SELECT 'bronze.elexon_fuelhh', to_jsonb(a) FROM bronze.elexon_fuelhh AS a
+    JOIN undo_newest_elexon_fuelhh AS n ON a.settlement_date = n.settlement_date AND a.settlement_period = n.settlement_period AND a.fuel_type = n.fuel_type WHERE a.id > n.id;
+
+    DELETE FROM bronze.elexon_fuelhh AS a USING undo_newest_elexon_fuelhh AS n
+    WHERE a.settlement_date = n.settlement_date AND a.settlement_period = n.settlement_period AND a.fuel_type = n.fuel_type AND a.id > n.id;
+
     -- bronze.elexon_fuelhh: save, then delete, the older copies of a repeated (key, record_hash)
     INSERT INTO ops.undo_v004_removed (source_table, row_data)
     SELECT 'bronze.elexon_fuelhh', to_jsonb(a) FROM bronze.elexon_fuelhh AS a
@@ -74,6 +95,21 @@ BEGIN
     ALTER TABLE bronze.elexon_fuelhh
         DROP COLUMN fetched_at,
         ADD CONSTRAINT elexon_fuelhh_settlement_date_settlement_period_fuel_type_r_key UNIQUE (settlement_date, settlement_period, fuel_type, record_hash);
+
+    -- bronze.elexon_demand: the old code reads "newest" as "highest id". Set aside every row
+    -- whose id is above the id of its key's newest row by (fetched_at, id), so
+    -- that the highest id left is the value fetched last (a replayed older file
+    -- got a high id but must not win).
+    CREATE TEMP TABLE undo_newest_elexon_demand ON COMMIT DROP AS
+    SELECT DISTINCT ON (settlement_date, settlement_period) settlement_date, settlement_period, id
+    FROM bronze.elexon_demand ORDER BY settlement_date, settlement_period, fetched_at DESC, id DESC;
+
+    INSERT INTO ops.undo_v004_removed (source_table, row_data)
+    SELECT 'bronze.elexon_demand', to_jsonb(a) FROM bronze.elexon_demand AS a
+    JOIN undo_newest_elexon_demand AS n ON a.settlement_date = n.settlement_date AND a.settlement_period = n.settlement_period WHERE a.id > n.id;
+
+    DELETE FROM bronze.elexon_demand AS a USING undo_newest_elexon_demand AS n
+    WHERE a.settlement_date = n.settlement_date AND a.settlement_period = n.settlement_period AND a.id > n.id;
 
     -- bronze.elexon_demand: save, then delete, the older copies of a repeated (key, record_hash)
     INSERT INTO ops.undo_v004_removed (source_table, row_data)
@@ -87,6 +123,21 @@ BEGIN
         DROP COLUMN fetched_at,
         ADD CONSTRAINT elexon_demand_settlement_date_settlement_period_record_hash_key UNIQUE (settlement_date, settlement_period, record_hash);
 
+    -- bronze.elexon_windfor: the old code reads "newest" as "highest id". Set aside every row
+    -- whose id is above the id of its key's newest row by (fetched_at, id), so
+    -- that the highest id left is the value fetched last (a replayed older file
+    -- got a high id but must not win).
+    CREATE TEMP TABLE undo_newest_elexon_windfor ON COMMIT DROP AS
+    SELECT DISTINCT ON (publish_time, start_time) publish_time, start_time, id
+    FROM bronze.elexon_windfor ORDER BY publish_time, start_time, fetched_at DESC, id DESC;
+
+    INSERT INTO ops.undo_v004_removed (source_table, row_data)
+    SELECT 'bronze.elexon_windfor', to_jsonb(a) FROM bronze.elexon_windfor AS a
+    JOIN undo_newest_elexon_windfor AS n ON a.publish_time = n.publish_time AND a.start_time = n.start_time WHERE a.id > n.id;
+
+    DELETE FROM bronze.elexon_windfor AS a USING undo_newest_elexon_windfor AS n
+    WHERE a.publish_time = n.publish_time AND a.start_time = n.start_time AND a.id > n.id;
+
     -- bronze.elexon_windfor: save, then delete, the older copies of a repeated (key, record_hash)
     INSERT INTO ops.undo_v004_removed (source_table, row_data)
     SELECT 'bronze.elexon_windfor', to_jsonb(a) FROM bronze.elexon_windfor AS a
@@ -99,6 +150,21 @@ BEGIN
         DROP COLUMN fetched_at,
         ADD CONSTRAINT elexon_windfor_publish_time_start_time_record_hash_key UNIQUE (publish_time, start_time, record_hash);
 
+    -- bronze.elexon_freq: the old code reads "newest" as "highest id". Set aside every row
+    -- whose id is above the id of its key's newest row by (fetched_at, id), so
+    -- that the highest id left is the value fetched last (a replayed older file
+    -- got a high id but must not win).
+    CREATE TEMP TABLE undo_newest_elexon_freq ON COMMIT DROP AS
+    SELECT DISTINCT ON (measurement_time) measurement_time, id
+    FROM bronze.elexon_freq ORDER BY measurement_time, fetched_at DESC, id DESC;
+
+    INSERT INTO ops.undo_v004_removed (source_table, row_data)
+    SELECT 'bronze.elexon_freq', to_jsonb(a) FROM bronze.elexon_freq AS a
+    JOIN undo_newest_elexon_freq AS n ON a.measurement_time = n.measurement_time WHERE a.id > n.id;
+
+    DELETE FROM bronze.elexon_freq AS a USING undo_newest_elexon_freq AS n
+    WHERE a.measurement_time = n.measurement_time AND a.id > n.id;
+
     -- bronze.elexon_freq: save, then delete, the older copies of a repeated (key, record_hash)
     INSERT INTO ops.undo_v004_removed (source_table, row_data)
     SELECT 'bronze.elexon_freq', to_jsonb(a) FROM bronze.elexon_freq AS a
@@ -110,6 +176,21 @@ BEGIN
     ALTER TABLE bronze.elexon_freq
         DROP COLUMN fetched_at,
         ADD CONSTRAINT elexon_freq_measurement_time_record_hash_key UNIQUE (measurement_time, record_hash);
+
+    -- bronze.carbon_regional: the old code reads "newest" as "highest id". Set aside every row
+    -- whose id is above the id of its key's newest row by (fetched_at, id), so
+    -- that the highest id left is the value fetched last (a replayed older file
+    -- got a high id but must not win).
+    CREATE TEMP TABLE undo_newest_carbon_regional ON COMMIT DROP AS
+    SELECT DISTINCT ON (region_id, period_start) region_id, period_start, id
+    FROM bronze.carbon_regional ORDER BY region_id, period_start, fetched_at DESC, id DESC;
+
+    INSERT INTO ops.undo_v004_removed (source_table, row_data)
+    SELECT 'bronze.carbon_regional', to_jsonb(a) FROM bronze.carbon_regional AS a
+    JOIN undo_newest_carbon_regional AS n ON a.region_id = n.region_id AND a.period_start = n.period_start WHERE a.id > n.id;
+
+    DELETE FROM bronze.carbon_regional AS a USING undo_newest_carbon_regional AS n
+    WHERE a.region_id = n.region_id AND a.period_start = n.period_start AND a.id > n.id;
 
     -- bronze.carbon_regional: save, then delete, the older copies of a repeated (key, record_hash)
     INSERT INTO ops.undo_v004_removed (source_table, row_data)

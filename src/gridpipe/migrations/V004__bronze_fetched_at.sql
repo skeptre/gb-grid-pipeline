@@ -26,12 +26,14 @@
 --   That is seconds for a small database and too long for a big one, so
 --   above 1,500,000 bronze rows the migration refuses to run by itself and
 --   says how to run it by hand (see docs/RUNBOOK.md).
---   (gridpipe.v004_max_rows changes the 1,500,000 limit; the tests use it.)
+--   (gridpipe.v004_max_rows can only LOWER the 1,500,000 limit; the tests use it.)
 
 DO $guard$
 DECLARE
     total bigint;
-    max_rows bigint := coalesce(nullif(current_setting('gridpipe.v004_max_rows', true), ''), '1500000')::bigint;
+    max_rows bigint := least(
+        coalesce(nullif(current_setting('gridpipe.v004_max_rows', true), ''), '1500000')::bigint,
+        1500000);
 BEGIN
     SELECT (SELECT count(*) FROM bronze.elexon_fuelhh) + (SELECT count(*) FROM bronze.elexon_demand)
          + (SELECT count(*) FROM bronze.elexon_windfor) + (SELECT count(*) FROM bronze.elexon_freq)

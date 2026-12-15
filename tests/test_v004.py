@@ -142,6 +142,23 @@ def test_v004_runs_below_the_threshold_without_confirmation(clean_db, tmp_path):
     assert apply_migrations(clean_db, folder) == [4]
 
 
+def test_a_huge_max_rows_setting_does_not_switch_the_guard_off(clean_db, tmp_path):
+    folder = old_schema(clean_db, tmp_path)
+    batch = new_batch(clean_db)
+    clean_db.execute(
+        'INSERT INTO bronze.elexon_freq (batch_id, record_hash, measurement_time, frequency_hz) '
+        "SELECT %s, sha256(convert_to(i::text, 'UTF8')), "
+        "'2026-01-01T00:00Z'::timestamptz + i * interval '15 seconds', 50 "
+        'FROM generate_series(1, 1500001) AS i',
+        (batch,),
+    )
+    clean_db.execute("SELECT set_config('gridpipe.v004_max_rows', '99999999999', false)")
+    shutil.copy(V004, folder)
+    with pytest.raises(psycopg.errors.RaiseException, match='bronze is large'):
+        apply_migrations(clean_db, folder)
+    assert fetched_at_columns(clean_db) == 0
+
+
 def test_v004_default_threshold_is_one_and_a_half_million():
     text = V004.read_text(encoding='utf-8')
     assert "'1500000'" in text and "gridpipe.v004_confirm" in text
@@ -354,6 +371,33 @@ def test_undo_keeps_only_the_highest_id_of_many_repeats(db_conn, table):
         'FROM ops.undo_v004_removed WHERE source_table = %s', (f'bronze.{table}',)
     ).fetchone()
     assert removed == (39, 1, 39)
+
+
+def test_undo_makes_the_highest_id_the_value_fetched_last(db_conn):
+    # An older response replayed after a newer fetch gets a higher id.
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    record = next(r for r in payload['data']
+                  if r['fuelType'] == 'WIND' and r['settlementPeriod'] == 2)
+    fuelhh = SOURCES['fuelhh']
+    run_id = start_run(db_conn, 'manual')
+    for generation, hour in ((15091, 5), (15089, 0)):  # C fetched 05:00, then E fetched 00:00
+        parsed = fuelhh.parse({'data': [dict(record, generation=generation)]})
+        stored = load_batch(db_conn, fuelhh, run_id, None, 'k', 'sha', 200, parsed,
+                            fetched_at=BASE + timedelta(hours=hour))
+        assert stored.inserted == 1
+
+    assert 'ERROR' not in run_psql(UNDO_V004).stderr
+
+    # What the code from before this change reads as newest: the highest id.
+    survivors = db_conn.execute(
+        'SELECT id, generation_mw FROM bronze.elexon_fuelhh ORDER BY id DESC'
+    ).fetchall()
+    assert survivors == [(1, 15091)]  # the value fetched last
+    saved = db_conn.execute(
+        "SELECT (row_data->>'id')::int, (row_data->>'generation_mw')::int "
+        'FROM ops.undo_v004_removed'
+    ).fetchall()
+    assert saved == [(2, 15089)]
 
 
 def test_repo_root_has_the_script():

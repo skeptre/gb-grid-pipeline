@@ -153,7 +153,9 @@ uv run gridpipe --env-file .env.azure replay --source fuelhh .\raw-copy\fuelhh\2
   quarantined, so only its raw file exists. The second A stored nothing (it
   was unchanged). Replaying the B file now makes B the newest value. Any next
   fetch of that key puts it right; a key that is no longer inside the
-  look-back (24 hours, 7 days in the 02:00 UTC run) needs the backfill. For
+  look-back needs the backfill. The look-back is 24 hours (7 days in the
+  02:00 UTC run) for generation and demand; wind forecasts 24 hours;
+  frequency 1 hour; carbon 2 hours. For
   carbon forecasts the data covers up to 4 days after the fetch day. For wind
   forecasts (WINDFOR) the days follow `publish_time`, because that is what is
   requested.
@@ -274,16 +276,21 @@ back. A code revert alone is not enough: the old code does not write
 2. Load the settings from `.env.azure` (see above) and check where you are
    connected. It must be the Azure server, not a local database:
    `psql -c "select current_database(), inet_server_addr()"`.
-3. `psql -f scripts/undo_v004.sql`. No flags are needed: the script is one
-   statement, so it completes or changes nothing. It refuses unless V004 is
-   the newest migration. Where the same value is stored more than once
-   (A, B, A) it keeps the newest row by id and copies the others to
-   `ops.undo_v004_removed`.
+3. `psql -v ON_ERROR_STOP=1 -f scripts/undo_v004.sql`. The script is one
+   statement, so it completes or changes nothing. It refuses (exit code 3)
+   unless V004 is the newest migration. **If the output has an `ERROR` line,
+   nothing was changed.** The script also puts the rows right for the old
+   code, which reads "newest" as "highest id":
+   - For each key it first sets aside the rows whose id is above the row
+     fetched last (an old file replayed late has a high id).
+   - Then, where the same value is stored more than once (A, B, A), it keeps
+     the row with the highest id.
+   - Everything set aside is copied to `ops.undo_v004_removed`.
 4. Merge the revert of the code change.
 5. Enable the workflow again.
-6. **Backfill the days touched by replays since the merge.** The undo keeps
-   the highest id of a repeated value, which can differ from the value
-   fetched last if a replay put an old file in late.
+6. No backfill is needed to repair the order: after the undo, the highest id
+   is the value fetched last. (Do not rely on a backfill for this: the old
+   code cannot store a value that is already stored under a lower id.)
 7. Last resort: Azure point-in-time restore to before the merge (kept for 7
    days). It creates a new server, so `PGHOST` changes. Data after that point
    comes back with a backfill; the raw responses are also in Blob Storage.
