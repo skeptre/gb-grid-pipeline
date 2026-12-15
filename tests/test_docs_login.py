@@ -156,3 +156,13 @@ def test_the_runbook_names_the_guard_the_windows_limit_and_the_rotate_sessions()
     assert 'gridpipe-login=<name>' in switch and 'exit code 2' in switch
     assert '0600` does nothing' in switch and 'only you can read' in switch
     assert 'ends all of its open sessions' in section(RUNBOOK, 'Rotate the pipeline password')
+
+
+def test_the_guard_is_described_as_a_mistake_catcher_and_repair_turns_it_on():
+    switch = section(RUNBOOK, 'Switch to the pipeline login')
+    assert 'catches mistakes, not an attacker who holds the pipeline login' in switch
+    assert 'A repair (the setup without flags) turns the guard on' in switch
+    assert 'secret history' not in RUNBOOK
+    adr = flat((DECISIONS / '0009-pipeline-has-its-own-database-login.md').read_text(
+        encoding='utf-8'))
+    assert 'not an attacker who holds the login' in adr

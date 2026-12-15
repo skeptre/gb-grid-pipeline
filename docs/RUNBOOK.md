@@ -530,10 +530,10 @@ window" above). From a checkout of master:
    `uv run gridpipe --env-file .env.azure setup-pipeline-login --check` must exit 0 (no drift).
 8. From now on, every command that writes uses `.env.pipeline`.
 9. **On the day of the switch, after the first green scheduled run**, re-run
-   `.\infra\deploy.ps1` from master (with PR 6 merged). Until then GitHub's
-   copy of the old admin password still exists in the secret history and in
-   anyone's memory of it; the re-run gives the admin a new password, written
-   only to `.env.azure`. Check that it does not stop at the guard, that
+   `.\infra\deploy.ps1` from master (with PR 6 merged). Until then the admin
+   password that GitHub used to hold is still valid (GitHub keeps no history of
+   a secret, but anyone who saw it, or a log or copy of it, still has it). The
+   re-run gives the admin a new password, written only to `.env.azure`. Check that it does not stop at the guard, that
    `.env.azure` has a new admin password, and that the next run is green.
    (Nothing about the pipeline's login changes.)
 10. At month 12: [Month 13 budget](#month-13-budget).
@@ -546,7 +546,16 @@ anyone else (for example the admin, because a GitHub secret was put back by
 hand), or as a role that can create roles, stops at once with exit code 2 and a
 message. Before the switch there is no marker and nothing changes. The setup
 and `set-github-login --to pipeline` write it; `set-github-login --to admin` and
-`setup-pipeline-login --undo` remove it.
+`setup-pipeline-login --undo` remove it. `status` and `record-dbt-results` read
+it too.
+
+A repair (the setup without flags) turns the guard on. So if GitHub still holds
+the admin when you repair, runs will be refused: run `set-github-login --to
+admin` or `--to pipeline` to make GitHub and the guard agree.
+
+The guard catches mistakes, not an attacker who holds the pipeline login: the
+login owns `ops`, so it can clear the comment. Against a leak, rotate the
+password.
 
 If the guard stops a run you want, do not edit the comment by hand. Go back on
 purpose ("Go back to the admin login"), or fix the secret (`set-github-login --to
@@ -587,8 +596,10 @@ runs until GitHub has the new one, so disable the workflow first.
 1. Disable the workflow, and check that no run is unfinished.
 2. `uv run gridpipe --env-file .env.azure setup-pipeline-login --rotate`
    (new `.env.pipeline`; the old password stops working). It first blocks the
-   login, ends all of its open sessions, sets the new password, and then allows
-   the login again, so a stolen session cannot outlive the change.
+   login, ends all of its open sessions, sets the new password, allows the login
+   again, and ends its sessions once more after the change is saved (a session
+   opened during the change would otherwise have used the old password). A
+   session that signs in with the old password after that fails.
 3. `uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline`.
 4. Enable the workflow and run it once.
 

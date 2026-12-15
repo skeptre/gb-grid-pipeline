@@ -69,7 +69,9 @@ word `gridpipe` in every log line.)
   `gridpipe-login=<name>`, and `migrate`, `run`, `backfill` and `replay` refuse
   any other login, or a login with CREATEROLE or SUPERUSER. It needs no
   migration and no change under `.github/`. `set-github-login --to admin` and
-  `--undo` clear it.
+  `--undo` clear it. It catches mistakes, not an attacker who holds the login:
+  the login owns `ops` and can clear the comment. Against that, rotate the
+  password.
 - **Range types.** The switch moves ownership of types, but the constructor
   functions of a range type belong to the bootstrap superuser and cannot be
   moved, so a range type would break the switch. The project has none today;
