@@ -97,6 +97,10 @@ clean-up step removes them before it opens its own rule.
 A run that is cancelled or that hits its time limit also opens (or comments
 on) the failure issue, not only a run that fails.
 
+A cancel can also cut the close step short, and then the rule stays open. The
+next run's clean-up step removes it. If you do not want to wait for the next
+run, delete it yourself as above.
+
 ## Data test failed ("Build and test the models" is red)
 
 **You see:** `FAIL` lines for one or more tests in the dbt log. The status

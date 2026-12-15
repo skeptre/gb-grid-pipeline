@@ -84,7 +84,7 @@ def test_no_action_step_gets_a_secret_in_its_env(pipeline):
 
 
 def test_checkouts_do_not_keep_the_token():
-    for wf in ('pipeline.yml', 'ci.yml'):
+    for wf in ('pipeline.yml', 'ci.yml', 'record-samples.yml'):
         for job in load(wf)['jobs'].values():
             for s in job['steps']:
                 if s.get('uses', '').startswith('actions/checkout@'):
@@ -139,3 +139,52 @@ def test_the_loaders_exec_so_a_cancel_signal_reaches_python(run_steps):
 
 def test_the_database_connection_requires_tls(pipeline):
     assert pipeline['jobs']['run']['env']['PGSSLMODE'] == 'require'
+
+
+def setup_uv_steps(wf):
+    return [
+        s
+        for job in load(wf)['jobs'].values()
+        for s in job['steps']
+        if s.get('uses', '').startswith('astral-sh/setup-uv@')
+    ]
+
+
+def test_uv_is_pinned_to_the_dockerfile_version():
+    dockerfile = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8')
+    wanted = re.search(r'ghcr\.io/astral-sh/uv:([0-9.]+)', dockerfile).group(1)
+    for wf in ('pipeline.yml', 'ci.yml'):
+        found = setup_uv_steps(wf)
+        assert found, wf
+        for s in found:
+            assert s['with'].get('version') == wanted, (wf, s)
+
+
+def test_the_run_job_installs_only_from_the_lockfile_and_without_dev_tools(pipeline):
+    env = pipeline['jobs']['run']['env']
+    assert env.get('UV_FROZEN') == '1'
+    assert env.get('UV_NO_DEV') == '1'
+
+
+def test_ci_checks_the_lockfile_before_the_tests():
+    steps = load('ci.yml')['jobs']['test']['steps']
+    runs = [s.get('run', '') for s in steps]
+    assert 'uv lock --check' in runs
+    assert runs.index('uv lock --check') < runs.index('uv run pytest -q')
+
+
+def test_record_samples_gives_the_token_only_to_the_push_step():
+    doc = load('record-samples.yml')
+    assert 'GH_TOKEN' not in doc.get('env', {})
+    pushing = 0
+    for job in doc['jobs'].values():
+        assert 'GH_TOKEN' not in job.get('env', {})
+        for s in job['steps']:
+            has_token = 'GH_TOKEN' in s.get('env', {})
+            if 'git push' in s.get('run', ''):
+                pushing += 1
+                assert has_token, s['name']
+                assert s['run'].index('gh auth setup-git') < s['run'].index('git push')
+            else:
+                assert not has_token, s['name']
+    assert pushing == 1

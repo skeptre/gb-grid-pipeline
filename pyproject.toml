@@ -30,6 +30,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/gridpipe"]
 
+[tool.uv]
+# The build tools that uv uses to build this project (hatchling and its
+# dependencies) are pinned too, so a new release cannot change the build.
+build-constraint-dependencies = ["hatchling==1.33.0", "packaging==25.0"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -63,6 +63,9 @@ jobs:
       PGUSER: ${{ vars.PGUSER }}
       PGDATABASE: ${{ vars.PGDATABASE }}
       PGSSLMODE: require
+      # Never change uv.lock, and never install the dev tools, on the runner.
+      UV_FROZEN: '1'
+      UV_NO_DEV: '1'
       GRIDPIPE_STORE: azure
       AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
       AZURE_STORAGE_CONTAINER: raw
@@ -80,9 +83,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        # Exact tag: setup-uv publishes no floating major tag such as v10.
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # The same uv as the Dockerfile and the one that wrote uv.lock.
+          version: '0.11.32'
           python-version: '3.11'
           enable-cache: true
 
@@ -274,6 +278,8 @@ jobs:
               '' \
               "- Run log: $RUN_URL" \
               "- What to do: $RUNBOOK" \
+              '' \
+              'If "Close the database firewall" did not finish, check for leftover gha- firewall rules (RUNBOOK: "Close the database firewall" is red).' \
               '' \
               'This issue closes by itself after the next successful run.' > body.md
             gh issue create --title "Pipeline failing since $now" \
