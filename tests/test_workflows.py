@@ -70,6 +70,14 @@ def test_no_action_step_gets_a_secret_in_its_env(pipeline):
                     assert name not in s.get('env', {}), s.get('name')
 
 
+def test_checkouts_do_not_keep_the_token():
+    for wf in ('pipeline.yml', 'ci.yml'):
+        for job in load(wf)['jobs'].values():
+            for s in job['steps']:
+                if s.get('uses', '').startswith('actions/checkout@'):
+                    assert s.get('with', {}).get('persist-credentials') is False, (wf, s)
+
+
 def test_alert_recover_and_ping_conditions(pipeline, run_steps):
     jobs = pipeline['jobs']
     assert (

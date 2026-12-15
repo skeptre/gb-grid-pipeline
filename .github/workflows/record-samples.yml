@@ -2,16 +2,9 @@ name: Record API samples
 
 # Downloads real API responses into tests/fixtures/ and commits them to the
 # branch. The tests use these recorded samples, so CI never calls live APIs.
-#
-# Runs by hand, or when the recording script changes on the phase 1 branch.
 
 on:
   workflow_dispatch:
-  push:
-    branches: [phase-1-ingest]
-    paths:
-      - scripts/record_samples.py
-      - .github/workflows/record-samples.yml
 
 permissions:
   contents: write   # to commit the recorded files back to the branch
@@ -26,6 +19,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
+        # No persist-credentials: false here. The last step pushes the new
+        # samples, so it needs the token that checkout stores.
         uses: actions/checkout@v7
 
       - name: Download samples
