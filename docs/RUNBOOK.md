@@ -76,8 +76,8 @@ response. Download one response, compare it with the recorded sample in
 
 | Step | Likely cause | Fix |
 | --- | --- | --- |
-| Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed |
-| Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again (safe to repeat) |
+| Sign in to Azure | Federated credential does not match | The credential trusts `master` only. Rerun `infra/deploy.ps1` if the branch or repo name changed (read [Running the script again](AZURE_SETUP.md#running-the-script-again) first) |
+| Open the database firewall | The identity lost its role, or the server is gone | Run `infra/deploy.ps1` again, after reading [Running the script again](AZURE_SETUP.md#running-the-script-again): it makes a new database password |
 | Open the database firewall | `not a public IPv4 address` | The IP lookup (ipify) gave a bad reply. Re-run the workflow |
 | Wait for the database | The server is stopped | `az postgres flexible-server start -g rg-gb-grid -n <server>`. Azure also restarts a stopped server by itself after 7 days |
 
@@ -373,7 +373,7 @@ To get an email when runs stop altogether, set the secret
 - **Free trial:** upgrade the Azure subscription to pay-as-you-go within 30
   days of sign-up, or Azure switches it off. Free amounts continue for 12
   months after that.
-- **Budget alert:** after upgrading, run `infra/deploy.ps1 -BudgetEmail you@example.com`.
+- **Budget alert:** after upgrading, run the budget command in [AZURE_SETUP.md](AZURE_SETUP.md#budget-alert-after-you-upgrade). Do not use `deploy.ps1` for this: it makes a new database password.
 - **Month 11:** decide whether to keep it running (billed from month 13) or
   run `infra/teardown.ps1`.
 

@@ -81,19 +81,38 @@ the region is barred.
 | `.env.azure` | Connection details for your machine (git-ignored) | Lets you run the pipeline or `psql` locally against Azure |
 | GitHub | 4 secrets and 6 variables on the repository | What the hourly workflow reads |
 
-Running the script again is safe. It updates what exists and rotates the
-database password (the GitHub secret is updated too).
+### Running the script again
+
+Do not run it again just to be safe. Each run:
+
+- makes a **new database password** and sets it on the server;
+- sets the `PGPASSWORD` secret and the `PGUSER` and `PGHOST` variables again;
+- rewrites `.env.azure` with the new password;
+- makes a run that is in progress fail, because its password stops working.
+
+Run it again only to repair something (a lost role, the federated
+credential, a renamed repo), and only when no workflow run is in progress.
+Check the Actions tab first. Old copies of `.env.azure` stop working.
 
 ### Budget alert (after you upgrade)
 
+To add the budget alone, without touching the password, secrets or
+variables, run the same two calls the script makes:
+
 ```powershell
-.\infra\deploy.ps1 -BudgetEmail you@example.com
+az provider register --namespace Microsoft.Consumption --wait
+az deployment group create --resource-group rg-gb-grid --name gb-grid-budget `
+    --template-file infra/budget.bicep `
+    --parameters budgetContactEmail=you@example.com budgetAmount=5
 ```
 
 Adds a monthly budget of 5 (in your subscription's currency). Azure emails
 you at 50% actual spend and when the forecast passes 100%. A budget alerts; it
 does not stop spending. Free-trial subscriptions often refuse budgets: the
-script then prints a warning and carries on. Run it again after upgrading.
+command then fails with an error. Run it again after upgrading.
+
+(The script's `-BudgetEmail` option does the same, but it also does
+everything in "Running the script again".)
 
 ### What the pipeline identity may do
 
@@ -164,10 +183,10 @@ freshness` → close the firewall.
 | --- | --- | --- |
 | "PostgreSQL is restricted in uksouth" | New subscriptions cannot create PostgreSQL in every region | Run again with `-PostgresLocation ukwest` (or another open region) |
 | Deploy fails on a role assignment with "does not exist" | The new identity or custom role has not reached every Azure directory server yet | Wait a minute and run the script again |
-| Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again: it registers both subject formats. Run the workflow from `master` |
+| Workflow fails at "Sign in to Azure" with `AADSTS700213: No matching federated identity record found` | The subject GitHub sent is not registered in Azure. GitHub may include the account and repo IDs in it (`repo:skeptre@<id>/gb-grid-pipeline@<id>:...`). Also happens when the run is not from `master` | Run `deploy.ps1` again (read [Running the script again](#running-the-script-again) first): it registers both subject formats. Run the workflow from `master` |
 | Workflow fails at "Wait for the database" | The server is stopped, or the firewall rule was not created | Start the server; read the firewall step |
-| "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run again with `-BudgetEmail` after upgrading |
-| Local connection refused | Your public IP changed | Run `deploy.ps1` again, or edit the `deployer` rule in the portal (server → Networking) |
+| "Budget not created" warning | Free-trial subscriptions often refuse budgets | Ignore it, or run the budget command in "Budget alert" above after upgrading |
+| Local connection refused | Your public IP changed | Update the `deployer` rule: `az postgres flexible-server firewall-rule update -g rg-gb-grid -s <server> -n deployer --start-ip-address <ip> --end-ip-address <ip>`, or edit it in the portal (server → Networking). Do not run `deploy.ps1` for this |
 
 ## Teardown
 
