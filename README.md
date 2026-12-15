@@ -130,6 +130,10 @@ Settings → Pages → Source: GitHub Actions, and set the repository variable
 
 **When something breaks:** [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
+**Scheduling:** GitHub's hourly `schedule` is best effort and can skip hours.
+A small Cloudflare Worker in `scheduler/` starts the workflow when GitHub
+did not. See [docs/SCHEDULER.md](docs/SCHEDULER.md).
+
 **Locally**, with PostgreSQL 16 and [uv](https://docs.astral.sh/uv/):
 
 ```bash
@@ -168,6 +172,7 @@ docker run --rm --env-file .env.azure gb-grid-pipeline run
 | `dbt/` | silver, intermediate and gold models, tests, the fuel type seed |
 | `tests/` | pytest suite and recorded API responses |
 | `infra/` | Bicep and the deploy and teardown scripts |
+| `scheduler/` | Cloudflare Worker that starts the pipeline when GitHub's schedule skips an hour |
 | `.github/workflows/` | CI, the hourly pipeline, the sample recorder |
 | `docs/decisions/` | short notes on the main design choices |
 
