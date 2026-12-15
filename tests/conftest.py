@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 FIXTURES = Path(__file__).parent / 'fixtures'
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Every schema the pipeline creates. Tests drop them all before each test.
 PIPELINE_SCHEMAS = ('ops', 'bronze', 'silver', 'gold', 'intermediate', 'dq_failures')

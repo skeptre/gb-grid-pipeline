@@ -1,9 +1,14 @@
 import shutil
 from datetime import UTC, datetime
 
+import psycopg
 import pytest
 
 from gridpipe.db import MIGRATIONS_DIR, MigrationError, apply_migrations
+from gridpipe.ingest import start_run
+from gridpipe.load import load_batch
+from gridpipe.sources import SOURCES
+from tests.conftest import REPO_ROOT, fixture_json
 
 
 def test_applies_all_then_nothing(clean_db):
@@ -119,3 +124,80 @@ def test_v004_gives_old_rows_a_fetch_time(clean_db, tmp_path):
         for name in ('elexon_fuelhh', 'elexon_demand', 'elexon_windfor', 'elexon_freq',
                      'carbon_regional')
     }
+
+
+# ------------------------------------------------------------------ the undo script
+
+UNDO_V004 = REPO_ROOT / 'scripts' / 'undo_v004.sql'
+FUELHH = SOURCES['fuelhh']
+
+
+def load_wind(conn, generation: int, hour: int) -> None:
+    """Load one WIND record with this value, fetched at `hour` o'clock on 9 Dec."""
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    record = next(r for r in payload['data'] if r['fuelType'] == 'WIND')
+    parsed = FUELHH.parse({'data': [dict(record, generation=generation)]})
+    load_batch(
+        conn, FUELHH, start_run(conn, 'manual'), None, 'k', 'sha', 200, parsed,
+        fetched_at=datetime(2026, 12, 9, hour, 0, tzinfo=UTC),
+    )
+
+
+def test_undo_v004_restores_the_old_schema(db_conn):
+    load_wind(db_conn, 100, 1)  # A
+    load_wind(db_conn, 200, 2)  # B
+    load_wind(db_conn, 100, 3)  # A comes back
+    assert db_conn.execute('SELECT count(*) FROM bronze.elexon_fuelhh').fetchone()[0] == 3
+
+    db_conn.execute(UNDO_V004.read_text(encoding='utf-8'))
+
+    # The old schema is back: no fetched_at, the old constraint names, no version 4.
+    columns = db_conn.execute(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'bronze' AND column_name = 'fetched_at'"
+    ).fetchone()[0]
+    assert columns == 0
+    assert _unique_constraints(db_conn) == {t: {n} for t, n in OLD_BRONZE_CONSTRAINTS.items()}
+    assert db_conn.execute(
+        'SELECT max(version) FROM ops.schema_migrations'
+    ).fetchone()[0] == 3
+
+    # A@1, B@2, A@3 leaves ids 2 and 3: A is the newest by id, as the old code expects.
+    assert db_conn.execute(
+        'SELECT id, generation_mw FROM bronze.elexon_fuelhh ORDER BY id'
+    ).fetchall() == [(2, 200), (3, 100)]
+    removed = db_conn.execute(
+        'SELECT source_table, (row_data->>\'id\')::int, (row_data->>\'generation_mw\')::int '
+        'FROM ops.undo_v004_removed'
+    ).fetchall()
+    assert removed == [('bronze.elexon_fuelhh', 1, 100)]
+
+    # The old loading statement works again: a known value adds nothing, a new one adds a row.
+    old_insert = (
+        'INSERT INTO bronze.elexon_fuelhh (batch_id, record_hash, settlement_date, '
+        'settlement_period, fuel_type, generation_mw, start_time) '
+        'SELECT batch_id, %s, settlement_date, settlement_period, fuel_type, 100, start_time '
+        'FROM bronze.elexon_fuelhh WHERE id = 3 ON CONFLICT DO NOTHING'
+    )
+    known_hash = db_conn.execute(
+        'SELECT record_hash FROM bronze.elexon_fuelhh WHERE id = 3'
+    ).fetchone()[0]
+    assert db_conn.execute(old_insert, (known_hash,)).rowcount == 0
+    assert db_conn.execute(old_insert, (b'new value',)).rowcount == 1
+
+    # It cannot be run twice.
+    with pytest.raises(psycopg.errors.RaiseException, match='V004 is not applied'):
+        db_conn.execute(UNDO_V004.read_text(encoding='utf-8'))
+
+
+def test_undo_v004_refuses_when_a_newer_migration_exists(db_conn):
+    db_conn.execute(
+        "INSERT INTO ops.schema_migrations (version, name, checksum) VALUES (5, 'x', 'x')"
+    )
+    with pytest.raises(psycopg.errors.RaiseException, match='newer than V004'):
+        db_conn.execute(UNDO_V004.read_text(encoding='utf-8'))
+    columns = db_conn.execute(
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_schema = 'bronze' AND column_name = 'fetched_at'"
+    ).fetchone()[0]
+    assert columns == 5  # nothing was changed
