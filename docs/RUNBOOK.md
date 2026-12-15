@@ -56,8 +56,8 @@ The watermark is the newest data time that was loaded (forecasts: the run
 time), so a late feed is asked for again from where its data stopped.
 
 If a source has had **no new data for 14 days** (its watermark is older than
-14 days), the run fails with `no new data for 14 days: the feed may be down;
-if data is missing, run gridpipe backfill`. A normal run only goes back
+14 days), the run fails with `no new data for 14 days: the feed may be down or
+the pipeline did not run; if data is missing, run gridpipe backfill`. A normal run only goes back
 14 days. Run the workflow by hand with `backfill_start` / `backfill_end` set
 to the missing dates and `sources` set to that source. Known limit: this
 alert closes itself on the next good run, also when a backfill is still
@@ -314,7 +314,9 @@ back. A code revert alone is not enough: the old code does not write
 The newest run is still marked `running`. Either it is really running (look at
 the Actions tab), or it was stopped without writing its end. A run that is
 cancelled (Ctrl-C, or SIGTERM, which `gridpipe` turns into the same thing)
-ends as `failed` with `interrupted` in its error. Look at the last runs:
+ends as `failed` with `interrupted` in its error. This covers `run` and
+`backfill`; a `replay` is not covered (it can stay `running` if it is stopped).
+Look at the last runs:
 
 ```sql
 SELECT run_id, status, started_at, finished_at, error_message

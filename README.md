@@ -44,8 +44,9 @@ stores the time the API answered (`fetched_at`) and a hash of its values.
 
 Every hour the pipeline looks again at recent data, so it catches late
 revisions: 7 days for generation and demand, 24 hours for wind forecasts,
-2 hours for carbon forecasts, 1 hour for frequency. It counts back from the
-newest data already loaded, not from the clock, so a late feed leaves no gap.
+2 hours for carbon forecasts, 1 hour for frequency. Carbon counts back from
+the time of the last run; the other sources count back from the newest data
+already loaded, not from the clock, so a late feed leaves no gap.
 Unchanged rows are skipped, so this is cheap.
 
 ### One run
@@ -175,7 +176,9 @@ docker run --rm --env-file .env.azure -e GRIDPIPE_STORE=local -v "$PWD/data:/app
 ```
 
 A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
-`GRIDPIPE_STORE=local` keeps the raw files in `./data` instead.
+`GRIDPIPE_STORE=local` keeps the raw files in `./data` instead. On Linux the
+`./data` folder must be writable by the image's user (uid 10001), for example
+`mkdir -p data && sudo chown 10001 data`.
 
 ## Repository map
 

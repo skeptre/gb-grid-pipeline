@@ -7,7 +7,8 @@
 #       -v "$PWD/data:/app/data" gb-grid-pipeline run
 #
 # GRIDPIPE_STORE=local: a container cannot use your `az login`, so the raw
-# files go to ./data and not to Azure Blob Storage.
+# files go to ./data and not to Azure Blob Storage. On Linux ./data must be
+# writable by this image's user (uid 10001).
 FROM python:3.11-slim
 
 # uv, pinned to the version that wrote uv.lock.
