@@ -111,6 +111,17 @@ def test_pass_rate_counts_tests_only(db_conn, tmp_path):
     assert build_status(db_conn, now=NOW)['dbt']['pass_rate_7d'] == 50.0
 
 
+def test_seven_day_window_follows_the_time_given_not_the_database_clock(db_conn, tmp_path):
+    # The results are from 9 Dec. Measured from 9 Dec they count; eight days later they
+    # do not. Before this, the window used the database's clock, so this file's tests
+    # broke a week after the fixture date.
+    record_dbt_results(db_conn, write_results(tmp_path, [
+        {'unique_id': 'test.gb_grid.a', 'status': 'pass', 'failures': 0},
+    ]))
+    assert build_status(db_conn, now=NOW)['dbt']['pass_rate_7d'] == 100.0
+    assert build_status(db_conn, now=NOW + timedelta(days=8))['dbt']['pass_rate_7d'] is None
+
+
 def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
     settings = Settings(data_dir=tmp_path)
     replay(
@@ -211,7 +222,8 @@ def test_quarantine_counts_distinct_records_seen_in_24h(db_conn):
         "WHERE reason = 'old but seen again'"
     )
 
-    quarantine = build_status(db_conn, now=NOW)['quarantine']
+    # The times above are relative to the database's clock, so "now" must be the real now.
+    quarantine = build_status(db_conn)['quarantine']
 
     assert quarantine['records_24h'] == 2
     assert {r['reason'] for r in quarantine['reasons_24h']} == {'old but seen again', 'new'}

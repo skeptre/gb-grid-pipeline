@@ -205,10 +205,11 @@ def _source(
             """
             SELECT max({time_column}) AS newest_period,
                    max(ingested_at) AS last_new_rows_at,
-                   count(*) FILTER (WHERE ingested_at > now() - interval '24 hours') AS rows_24h
+                   count(*) FILTER (WHERE ingested_at > %s - interval '24 hours') AS rows_24h
             FROM {relation}
             """
-        ).format(time_column=sql.Identifier(time_column), relation=relation)
+        ).format(time_column=sql.Identifier(time_column), relation=relation),
+        (now,),
     )
     summary = cur.fetchone()
     # A key with a new version in the last 7 days, and an older version before it.
@@ -221,10 +222,11 @@ def _source(
             """
             SELECT count(DISTINCT ({columns})) AS revised_7d
             FROM {relation} AS b
-            WHERE b.ingested_at > now() - interval '7 days'
+            WHERE b.ingested_at > %s - interval '7 days'
               AND EXISTS (SELECT 1 FROM {relation} AS o WHERE {matches} AND o.id < b.id)
             """
-        ).format(columns=columns, relation=relation, matches=matches)
+        ).format(columns=columns, relation=relation, matches=matches),
+        (now,),
     )
     label, about = SOURCE_LABELS[name]
     warn_after, error_after = FRESHNESS_HOURS[name]
@@ -240,7 +242,7 @@ def _source(
     }
 
 
-def _dbt(cur) -> dict | None:
+def _dbt(cur, now: datetime) -> dict | None:
     """The newest dbt invocation: test counts, and which models could not be built.
 
     Test counts (passed, warned, failed, errored, skipped, not_passing) and the pass
@@ -286,9 +288,10 @@ def _dbt(cur) -> dict | None:
                      / nullif(count(*) FILTER (WHERE status <> 'skipped'), 0), 1)
                AS pass_rate_7d
         FROM ops.dbt_test_results
-        WHERE ran_at > now() - interval '7 days'
+        WHERE ran_at > %s - interval '7 days'
           AND resource_type IN ('test', 'unit_test')
-        """
+        """,
+        (now,),
     )
     result = _clean({**latest, **cur.fetchone()})
     # Show names without the project prefix.
@@ -338,16 +341,17 @@ def format_database(database: dict) -> str:
     return f'database {_human_size(database["size_bytes"])}; largest: {tables}'
 
 
-def _quarantine(cur) -> dict:
+def _quarantine(cur, now: datetime) -> dict:
     """Distinct bad records seen in the last 24 hours (a repeat counts once)."""
     cur.execute(
         """
         SELECT reason, count(*) AS records
         FROM ops.quarantine
-        WHERE last_seen_at > now() - interval '24 hours'
+        WHERE last_seen_at > %s - interval '24 hours'
         GROUP BY reason
         ORDER BY records DESC, reason
-        """
+        """,
+        (now,),
     )
     reasons = cur.fetchall()
     return {'records_24h': sum(r['records'] for r in reasons), 'reasons_24h': reasons}
@@ -498,8 +502,8 @@ def build_status(conn: psycopg.Connection, now: datetime | None = None) -> dict:
         last_run = _last_run(cur)
         recent = _recent_runs(cur)
         sources = [_source(cur, now, name, *details) for name, details in SOURCES.items()]
-        dbt = _dbt(cur)
-        quarantine = _quarantine(cur)
+        dbt = _dbt(cur, now)
+        quarantine = _quarantine(cur, now)
         database = _database(cur)
     status = {
         'generated_at': _json_value(now),
