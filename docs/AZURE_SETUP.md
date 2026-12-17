@@ -9,7 +9,7 @@ flowchart TD
     B --> C["3. Pre-flight checks<br/>(creates nothing)"]
     C --> D["4. .\infra\deploy.ps1"]
     D --> E["5. Merge up to phase 3,<br/>run the workflow once"]
-    E --> F["Hourly at minute 17"]
+    E --> F["Hourly at minute 23"]
 
     D -.creates.-> R1["Resource group<br/>rg-gb-grid"]
     D -.creates.-> R2["Storage account<br/>container: raw"]
@@ -131,7 +131,7 @@ Then, on GitHub: **Actions → Pipeline → Run workflow**.
 
    Leave `backfill_end` empty for "up to yesterday". A backfill rebuilds the
    gold tables in full at the end.
-3. From then on it runs **every hour at minute 17** by itself.
+3. From then on it runs **every hour at minute 23** by itself.
 
 Each run: sign in to Azure (OIDC) → open the database firewall for the
 runner's IP → migrations → load new data → `dbt build` → `dbt source

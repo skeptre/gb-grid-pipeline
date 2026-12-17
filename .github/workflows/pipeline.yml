@@ -1,7 +1,7 @@
 name: Pipeline
 
 # The production run, in Azure.
-#   - Every hour at minute 17: load new data, build and test the models.
+#   - Every hour at minute 23: load new data, build and test the models.
 #   - By hand (Actions -> Pipeline -> Run workflow): the same, or a backfill
 #     of past days when backfill_start is filled in.
 #   - A failed run opens a GitHub issue (or comments on the open one); the
@@ -14,7 +14,7 @@ name: Pipeline
 on:
   schedule:
     # Not :00, the busiest moment on GitHub's scheduler. Cron times are UTC.
-    - cron: '17 * * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       backfill_start:
