@@ -5,7 +5,7 @@
     gridpipe backfill --start D --end D   load whole past days
     gridpipe replay --source S PATH...    load saved raw responses again (files or folders)
     gridpipe wait-db                      wait until the database accepts connections
-    gridpipe record-dbt-results FILE      keep dbt test results (run_results.json)
+    gridpipe record-dbt-results FILE      keep dbt test and model results (run_results.json)
     gridpipe status --out DIR             write the status page (status.json + index.html)
 
 Database settings come from PGHOST, PGUSER, PGPASSWORD, PGDATABASE, ... or
@@ -103,7 +103,9 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument('--timeout', type=float, default=300)
     wait.add_argument('--interval', type=float, default=10)
 
-    results = commands.add_parser('record-dbt-results', help='keep dbt test results')
+    results = commands.add_parser(
+        'record-dbt-results', help='keep dbt test and model results'
+    )
     results.add_argument('file', type=Path, help='dbt target/run_results.json')
     results.add_argument('--run-id', type=int, help='pipeline run to link to (default: latest)')
 
@@ -133,13 +135,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == 'record-dbt-results':
             stored = dbt_results.record_dbt_results(conn, args.file, args.run_id)
-            print(f'stored {stored} test results')
+            print(f'stored {stored} results')
             return 0
         if args.command == 'status':
             page = status.build_status(conn)
             status.write_site(args.out, page)
             run = page['last_run'] or {}
             print(f"status page written to {args.out} (last run: {run.get('status', 'none')})")
+            print(status.format_database(page['database']))
             return 0
         if args.command == 'run':
             result = ingest.run(

@@ -10,7 +10,9 @@ Steps:
      A response from the past is placed at its own fetch time.
      The unique constraint (key, fetched_at, record_hash) makes loading the
      same response twice safe.
-  4. put the rejected records in ops.quarantine with their reasons
+  4. put the rejected records in ops.quarantine with their reasons. A record
+     that is already there (same source, reason and content) is not stored
+     again: its seen_count goes up by one and its last_seen_at is set
   5. write the counts back on the batch row
 
 If any step fails, the whole batch is rolled back.
@@ -140,7 +142,9 @@ def load_batch(
             with conn.cursor() as cur:
                 cur.executemany(
                     'INSERT INTO ops.quarantine (batch_id, source, reason, record) '
-                    'VALUES (%s, %s, %s, %s)',
+                    'VALUES (%s, %s, %s, %s) '
+                    'ON CONFLICT (source, reason, record_hash) DO UPDATE '
+                    'SET last_seen_at = now(), seen_count = ops.quarantine.seen_count + 1',
                     [(batch_id, source.name, r.reason, Jsonb(r.record)) for r in parsed.rejects],
                 )
 

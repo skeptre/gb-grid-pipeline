@@ -11,6 +11,18 @@ from gridpipe.sources import SOURCES
 from tests.conftest import REPO_ROOT, fixture_json
 
 
+def migrations_up_to(tmp_path, version: int):
+    """A copy of the migrations folder that stops at `version`."""
+    folder = tmp_path / f'migrations_to_v{version}'
+    if folder.exists():
+        return folder
+    shutil.copytree(MIGRATIONS_DIR, folder)
+    for path in folder.glob('V*.sql'):
+        if int(path.name[1:4]) > version:
+            path.unlink()
+    return folder
+
+
 def test_applies_all_then_nothing(clean_db):
     first = apply_migrations(clean_db)
     assert first == sorted(first) and first[:2] == [1, 2]
@@ -62,17 +74,12 @@ def _unique_constraints(conn) -> dict[str, set[str]]:
 
 
 def test_old_unique_constraints_have_the_names_v004_expects(clean_db, tmp_path):
-    folder = tmp_path / 'migrations'
-    shutil.copytree(MIGRATIONS_DIR, folder)
-    (folder / 'V004__bronze_fetched_at.sql').unlink()
-    apply_migrations(clean_db, folder)
+    apply_migrations(clean_db, migrations_up_to(tmp_path, 3))
     assert _unique_constraints(clean_db) == {t: {n} for t, n in OLD_BRONZE_CONSTRAINTS.items()}
 
 
 def test_v004_gives_old_rows_a_fetch_time(clean_db, tmp_path):
-    folder = tmp_path / 'migrations'
-    shutil.copytree(MIGRATIONS_DIR, folder)
-    (folder / 'V004__bronze_fetched_at.sql').unlink()
+    folder = migrations_up_to(tmp_path, 3)
     assert apply_migrations(clean_db, folder) == [1, 2, 3]
 
     created = datetime(2026, 12, 14, 9, 30, tzinfo=UTC)
@@ -99,7 +106,7 @@ def test_v004_gives_old_rows_a_fetch_time(clean_db, tmp_path):
         )
 
     assert apply_migrations(clean_db, folder) == []  # nothing new in the copy
-    shutil.copy(MIGRATIONS_DIR / 'V004__bronze_fetched_at.sql', folder)
+    folder = migrations_up_to(tmp_path, 4)
     assert apply_migrations(clean_db, folder) == [4]
 
     fetched = dict(
@@ -143,7 +150,9 @@ def load_wind(conn, generation: int, hour: int) -> None:
     )
 
 
-def test_undo_v004_restores_the_old_schema(db_conn):
+def test_undo_v004_restores_the_old_schema(clean_db, tmp_path):
+    apply_migrations(clean_db, migrations_up_to(tmp_path, 4))
+    db_conn = clean_db
     load_wind(db_conn, 100, 1)  # A
     load_wind(db_conn, 200, 2)  # B
     load_wind(db_conn, 100, 3)  # A comes back
@@ -191,9 +200,7 @@ def test_undo_v004_restores_the_old_schema(db_conn):
 
 
 def test_undo_v004_refuses_when_a_newer_migration_exists(db_conn):
-    db_conn.execute(
-        "INSERT INTO ops.schema_migrations (version, name, checksum) VALUES (5, 'x', 'x')"
-    )
+    assert db_conn.execute('SELECT max(version) FROM ops.schema_migrations').fetchone()[0] == 5
     with pytest.raises(psycopg.errors.RaiseException, match='newer than V004'):
         db_conn.execute(UNDO_V004.read_text(encoding='utf-8'))
     columns = db_conn.execute(
@@ -201,3 +208,120 @@ def test_undo_v004_refuses_when_a_newer_migration_exists(db_conn):
         "WHERE table_schema = 'bronze' AND column_name = 'fetched_at'"
     ).fetchone()[0]
     assert columns == 5  # nothing was changed
+
+
+# ------------------------------------------------------------------ V005 and its undo
+
+UNDO_V005 = REPO_ROOT / 'scripts' / 'undo_v005.sql'
+T1 = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
+T2 = datetime(2026, 12, 11, 1, 0, tzinfo=UTC)
+T3 = datetime(2026, 12, 12, 1, 0, tzinfo=UTC)
+
+
+def _batch(conn) -> int:
+    run_id = conn.execute(
+        "INSERT INTO ops.pipeline_runs (trigger) VALUES ('manual') RETURNING run_id"
+    ).fetchone()[0]
+    return conn.execute(
+        "INSERT INTO ops.ingest_batches (run_id, source) VALUES (%s, 'fuelhh') "
+        'RETURNING batch_id',
+        (run_id,),
+    ).fetchone()[0]
+
+
+def _add_quarantine(conn, batch_id, source, reason, record_json, at) -> int:
+    return conn.execute(
+        'INSERT INTO ops.quarantine (batch_id, source, reason, record, quarantined_at) '
+        'VALUES (%s, %s, %s, %s::jsonb, %s) RETURNING id',
+        (batch_id, source, reason, record_json, at),
+    ).fetchone()[0]
+
+
+def test_v005_merges_repeated_quarantine_rows(clean_db, tmp_path):
+    apply_migrations(clean_db, migrations_up_to(tmp_path, 4))
+    b1, b2, b3, b4 = (_batch(clean_db) for _ in range(4))
+    # The lowest id is NOT on the earliest time. The last copy has its keys in another order.
+    first = _add_quarantine(clean_db, b1, 'fuelhh', 'bad fuel', '{"a": 1, "b": 2}', T2)
+    _add_quarantine(clean_db, b2, 'fuelhh', 'bad fuel', '{"a": 1, "b": 2}', T1)
+    _add_quarantine(clean_db, b3, 'fuelhh', 'bad fuel', '{"a": 1, "b": 2}', T3)
+    _add_quarantine(clean_db, b4, 'fuelhh', 'bad fuel', '{"b": 2,   "a": 1}', T2)
+
+    assert apply_migrations(clean_db) == [5]
+
+    rows = clean_db.execute(
+        'SELECT id, batch_id, quarantined_at, last_seen_at, seen_count FROM ops.quarantine'
+    ).fetchall()
+    assert rows == [(first, b1, T1, T3, 4)]
+
+
+def test_v005_keeps_reasons_and_sources_apart(clean_db, tmp_path):
+    apply_migrations(clean_db, migrations_up_to(tmp_path, 4))
+    batch = _batch(clean_db)
+    record = '{"a": 1}'
+    _add_quarantine(clean_db, batch, 'fuelhh', 'bad fuel', record, T1)
+    _add_quarantine(clean_db, batch, 'fuelhh', 'other reason', record, T1)
+    _add_quarantine(clean_db, batch, 'demand', 'bad fuel', record, T1)
+    _add_quarantine(clean_db, batch, 'fuelhh', 'bad fuel', '{"a": 2}', T1)
+
+    apply_migrations(clean_db)
+
+    totals = clean_db.execute('SELECT count(*), sum(seen_count) FROM ops.quarantine').fetchone()
+    assert totals == (4, 4)
+
+
+def _v005_columns(conn) -> set[str]:
+    return {
+        row[0]
+        for row in conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'ops' AND table_name = 'quarantine'"
+        )
+    }
+
+
+def test_undo_v005_restores_the_old_schema(db_conn):
+    batch = _batch(db_conn)
+    _add_quarantine(db_conn, batch, 'fuelhh', 'bad fuel', '{"a": 1}', T1)
+    assert 'record_hash' in _v005_columns(db_conn)
+
+    db_conn.execute(UNDO_V005.read_text(encoding='utf-8'))
+
+    assert _v005_columns(db_conn) == {
+        'id', 'batch_id', 'source', 'reason', 'record', 'quarantined_at'
+    }
+    assert db_conn.execute(
+        "SELECT count(*) FROM pg_proc WHERE proname = 'quarantine_record_hash'"
+    ).fetchone()[0] == 0
+    assert db_conn.execute(
+        "SELECT count(*) FROM pg_constraint WHERE conname = 'quarantine_record_key'"
+    ).fetchone()[0] == 0
+    assert db_conn.execute('SELECT max(version) FROM ops.schema_migrations').fetchone()[0] == 4
+    assert db_conn.execute('SELECT count(*) FROM ops.quarantine').fetchone()[0] == 1
+    # The old plain INSERT of a repeated record works again.
+    for _ in range(2):
+        db_conn.execute(
+            'INSERT INTO ops.quarantine (batch_id, source, reason, record) '
+            "VALUES (%s, 'fuelhh', 'bad fuel', '{\"a\": 1}')",
+            (batch,),
+        )
+    assert db_conn.execute('SELECT count(*) FROM ops.quarantine').fetchone()[0] == 3
+    # It cannot be run twice.
+    with pytest.raises(psycopg.errors.RaiseException, match='V005 is not applied'):
+        db_conn.execute(UNDO_V005.read_text(encoding='utf-8'))
+
+
+@pytest.mark.parametrize('case', ['not_applied', 'newer_applied'])
+def test_undo_v005_refuses(clean_db, tmp_path, case):
+    if case == 'not_applied':
+        apply_migrations(clean_db, migrations_up_to(tmp_path, 4))
+        expected = 'V005 is not applied'
+    else:
+        apply_migrations(clean_db)
+        clean_db.execute(
+            "INSERT INTO ops.schema_migrations (version, name, checksum) VALUES (6, 'x', 'x')"
+        )
+        expected = 'newer than V005'
+    with pytest.raises(psycopg.errors.RaiseException, match=expected):
+        clean_db.execute(UNDO_V005.read_text(encoding='utf-8'))
+    if case == 'newer_applied':
+        assert 'record_hash' in _v005_columns(clean_db)  # nothing was changed

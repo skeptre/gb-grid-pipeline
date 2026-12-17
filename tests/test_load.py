@@ -234,3 +234,43 @@ def test_duplicate_carbon_key_in_a_response_is_quarantined_and_silver_keeps_the_
         'SELECT forecast_gco2_kwh FROM silver.silver_carbon_regional WHERE region_id = 18',
     )
     assert rows == [(region['intensity']['forecast'],)]
+
+
+def _payload_with_one_bad_record():
+    payload = fixture_json('fuelhh_2026-12-09.json')
+    payload['data'][0]['generation'] = 'abc'
+    return payload
+
+
+def test_a_record_quarantined_again_is_counted_not_copied(db_conn):
+    payload = _payload_with_one_bad_record()
+    batches = []
+    for hour, key in ((T1, 'k1'), (T2, 'k2'), (T3, 'k3')):
+        run_id = start_run(db_conn, 'manual')
+        result = load_batch(
+            db_conn, FUELHH, run_id, None, key, 'sha', 200, FUELHH.parse(payload),
+            fetched_at=hour,
+        )
+        assert result.quarantined == 1  # still counted for each batch
+        batches.append(result.batch_id)
+
+    rows = db_conn.execute(
+        'SELECT batch_id, seen_count, quarantined_at < last_seen_at FROM ops.quarantine'
+    ).fetchall()
+    assert rows == [(batches[0], 3, True)]
+    assert count(
+        db_conn, 'SELECT rows_quarantined FROM ops.ingest_batches WHERE batch_id = %s', batches[2]
+    ) == 1
+
+
+def test_the_same_bad_record_twice_in_one_response_counts_twice(db_conn):
+    payload = _payload_with_one_bad_record()
+    payload['data'].append(dict(payload['data'][0]))
+    run_id = start_run(db_conn, 'manual')
+    result = load_batch(
+        db_conn, FUELHH, run_id, None, 'k', 'sha', 200, FUELHH.parse(payload), fetched_at=T1
+    )
+    assert result.quarantined >= 2
+    assert db_conn.execute(
+        'SELECT count(*), sum(seen_count) FROM ops.quarantine'
+    ).fetchone() == (1, result.quarantined)

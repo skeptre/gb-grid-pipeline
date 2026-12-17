@@ -31,6 +31,7 @@ import httpx
 import psycopg
 
 from gridpipe.config import Settings
+from gridpipe.errors import categorise
 from gridpipe.http import fetch, make_client
 from gridpipe.load import load_batch
 from gridpipe.sources import SOURCES, Source
@@ -67,6 +68,7 @@ class SourceResult:
     quarantined: int = 0
     gap: bool = False
     error: str | None = None
+    category: str | None = None  # gridpipe.errors category of the error
     newest: datetime | None = None  # newest progress_column value loaded
 
 
@@ -78,6 +80,7 @@ class RunResult:
     rows_inserted: int = 0
     rows_quarantined: int = 0
     errors: dict[str, str] = field(default_factory=dict)
+    categories: dict[str, str] = field(default_factory=dict)  # same keys as errors
     sources: list[SourceResult] = field(default_factory=list)
 
 
@@ -124,7 +127,11 @@ def start_run(conn: psycopg.Connection, trigger: str) -> int:
 
 
 def finish_run(conn: psycopg.Connection, result: RunResult) -> None:
-    message = '; '.join(f'{name}: {error}' for name, error in result.errors.items()) or None
+    # `<part> [<category>]: <text>`. The page publishes only the part and the category.
+    message = '; '.join(
+        f'{name} [{result.categories.get(name, "other")}]: {error}'
+        for name, error in result.errors.items()
+    ) or None
     conn.execute(
         """
         UPDATE ops.pipeline_runs
@@ -208,19 +215,24 @@ def ingest_windows(
     """
     result = SourceResult(source.name)
     failures: list[str] = []
+    categories: list[str] = []
     in_a_row = 0
     skipped = 0
     now = now or datetime.now(UTC)
     ordered = closest_to_now_first(windows, now)
     for position, window in enumerate(ordered):
+        stage = None  # a bug in our own code stays 'other'; only typed errors name a cause
         try:
             path, params = source.request(window)
             response = fetch(client, _base_url(settings, source) + path, params)
             # Keep the exact bytes before touching the database.
             fetched_at = datetime.now(UTC).replace(microsecond=0)
             key = raw_key(source.name, fetched_at, window)
+            stage = 'storage'
             store.put_bytes(key, gzip.compress(response.body))
+            stage = 'bad_response'
             parsed = source.parse(response.json())
+            stage = None
             batch = load_batch(
                 conn,
                 source,
@@ -235,6 +247,7 @@ def ingest_windows(
         except Exception as exc:  # noqa: BLE001 - a bad window must not block the newer data
             logger.exception('%s: window %s failed', source.name, window)
             failures.append(_short_error(exc))
+            categories.append(categorise(exc, stage))
             in_a_row += 1
             if in_a_row == MAX_FAILURES_IN_A_ROW:
                 skipped = len(ordered) - position - 1
@@ -255,6 +268,7 @@ def ingest_windows(
         result.inserted += batch.inserted
         result.quarantined += batch.quarantined
     if failures:
+        result.category = categories[0]
         if len(failures) == 1:
             result.error = failures[0]
         else:
@@ -282,6 +296,7 @@ def _recorded_run(conn: psycopg.Connection, trigger: str) -> Iterator[RunResult]
             result.errors['run'] = _short_error(exc)
         else:
             result.errors['run'] = f'interrupted: {type(exc).__name__}'
+        result.categories['run'] = categorise(exc)
 
         with suppress(Exception):
             finish_run(conn, result)
@@ -297,6 +312,7 @@ def _add(run: RunResult, source_result: SourceResult) -> None:
     run.rows_quarantined += source_result.quarantined
     if source_result.error:
         run.errors[source_result.name] = source_result.error
+        run.categories[source_result.name] = source_result.category or 'other'
 
 
 # ------------------------------------------------------------- entry points
@@ -333,7 +349,9 @@ def run(
                 )
             except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
                 logger.exception('%s failed', name)
-                source_result = SourceResult(name, error=_short_error(exc))
+                source_result = SourceResult(
+                    name, error=_short_error(exc), category=categorise(exc)
+                )
             else:
                 if source_result.error is None:
                     # The watermark follows the data actually loaded, never past now.
@@ -347,11 +365,13 @@ def run(
                     if gap:
                         # Only when nothing else went wrong: a real error is reported first.
                         source_result.error = GAP_MESSAGE
+                        source_result.category = 'gap'
             source_result.gap = gap
             _add(result, source_result)
 
         if fail_on_purpose:
             result.errors['forced'] = 'forced failure (test of the alerting)'
+            result.categories['forced'] = 'other'
     return result
 
 
@@ -384,7 +404,9 @@ def backfill(
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.exception('%s failed', name)
-                source_result = SourceResult(name, error=_short_error(exc))
+                source_result = SourceResult(
+                    name, error=_short_error(exc), category=categorise(exc)
+                )
             _add(result, source_result)
     return result
 
@@ -518,6 +540,7 @@ def replay(
     except Exception as exc:  # noqa: BLE001
         logger.exception('replay of %s failed', source_name)
         source_result.error = _short_error(exc)
+        source_result.category = categorise(exc)
     _add(result, source_result)
     result.status = 'failed' if result.errors else 'success'
     finish_run(conn, result)

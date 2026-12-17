@@ -1,8 +1,11 @@
-"""Keep the result of every dbt test, so test history survives each run.
+"""Keep the result of every dbt test and model, so history survives each run.
 
-dbt writes target/run_results.json after `dbt build`. This reads the test
-and unit-test entries from it and stores them in ops.dbt_test_results,
-linked to the pipeline run.
+dbt writes target/run_results.json after `dbt build`. This reads the test,
+unit-test, model, seed and snapshot entries from it and stores them in
+ops.dbt_test_results, linked to the pipeline run. A model that failed to
+build (and the tests skipped because of it) must show on the status page,
+so models are kept too. The status counts keep tests and models apart with
+the resource_type column.
 """
 from __future__ import annotations
 
@@ -14,6 +17,8 @@ import psycopg
 from gridpipe.timeutil import parse_utc
 
 TEST_TYPES = ('test', 'unit_test')
+MODEL_TYPES = ('model', 'seed', 'snapshot')
+STORED_TYPES = (*TEST_TYPES, *MODEL_TYPES)
 
 
 def latest_run_id(conn: psycopg.Connection) -> int | None:
@@ -24,7 +29,7 @@ def latest_run_id(conn: psycopg.Connection) -> int | None:
 
 
 def record_dbt_results(conn: psycopg.Connection, path: Path, run_id: int | None = None) -> int:
-    """Store the tests in a run_results.json. Returns how many new rows were stored.
+    """Store the tests and models in a run_results.json. Returns how many new rows were stored.
 
     Loading the same file twice stores nothing new (unique per dbt invocation).
     """
@@ -37,7 +42,7 @@ def record_dbt_results(conn: psycopg.Connection, path: Path, run_id: int | None 
     rows = []
     for result in document.get('results', []):
         resource_type = result['unique_id'].split('.', 1)[0]
-        if resource_type not in TEST_TYPES:
+        if resource_type not in STORED_TYPES:
             continue
         seconds = result.get('execution_time')
         rows.append(

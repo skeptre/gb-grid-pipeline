@@ -102,7 +102,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 237 pytest tests; dbt: 40 data tests + 4 unit tests |
+| Tests | 317 pytest tests; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
@@ -112,7 +112,7 @@ revisions caught, test pass rate). These come from the status page's
 
 | Check | Where | Fails the run? |
 | --- | --- | --- |
-| Records that cannot be parsed (missing field, wrong type, settlement period that breaks UK clock rules, impossible frequency) | ingest → `ops.quarantine` with a reason | no, counted on the status page |
+| Records that cannot be parsed (missing field, wrong type, settlement period that breaks UK clock rules, impossible frequency) | ingest → `ops.quarantine` with a reason | no. Each bad record is stored once, with a count of how often it was seen; the status page counts each record once |
 | Unique keys, not null, value ranges, accepted values | dbt | yes |
 | Generators never negative (interconnectors and pumped storage may be) | dbt | yes |
 | Every day has exactly 46, 48 or 50 half hours | dbt | warning: the day shows `is_complete = false` |
@@ -133,16 +133,36 @@ Fuel types are compared with the most reported in one half hour that day or
 the day before, so a fuel type missing two days in a row is flagged on the
 first day only.
 
-Failing dbt tests store their rows in schema `dq_failures`. Every test
-result is kept in `ops.dbt_test_results` for a pass-rate history.
+Failing dbt tests store their rows in schema `dq_failures`. Every test and
+model result is kept in `ops.dbt_test_results` for a pass-rate history, and a
+model that could not be built shows on the status page.
 
 ## Running it
 
 **In Azure:** see [docs/AZURE_SETUP.md](docs/AZURE_SETUP.md). One script
 (`infra/deploy.ps1`) creates everything and sets the GitHub secrets. Then run
-the *Pipeline* workflow once, plus a backfill. To publish the status page:
-Settings → Pages → Source: GitHub Actions, and set the repository variable
-`STATUS_PAGE_ENABLED` to `true`.
+the *Pipeline* workflow once, plus a backfill.
+
+**To publish the status page** (each step is yours to do; nothing is published
+until step 3). First look at it on your computer:
+
+```bash
+uv run gridpipe --env-file .env.azure status --out site
+python -m http.server -d site          # then open http://localhost:8000
+```
+
+In the browser's developer tools, the Network tab must show only requests to
+`localhost` (no fonts from other sites), and the Console must show no
+"Content Security Policy" errors. Then:
+
+1. Settings → Pages → Source: **GitHub Actions**.
+2. Settings → Environments → `github-pages` → deployment branches: only `master`.
+3. Settings → Secrets and variables → Actions → Variables: set
+   `STATUS_PAGE_ENABLED` to `true`.
+
+The next hourly run publishes the page. The page shows only counts, times,
+test and table names, the failed part of a run with a fixed category, and the
+database size. It loads nothing from other sites.
 
 **When something breaks:** [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
@@ -205,5 +225,9 @@ A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 
 - Contains BMRS data © Elexon Limited copyright and database right 2026.
   [Licence to use BMRS open data](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/).
-- Carbon intensity forecasts: NESO Carbon Intensity API, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Carbon intensity forecasts: NESO Carbon Intensity API (<https://carbonintensity.org.uk/>),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes were made: the forecasts
+  are matched to half hours and averaged by day.
+- Supported by National Energy SO Open Data, under the
+  [NESO Open Data Licence](https://www.neso.energy/data-portal/NESO-open-licence).
 - This is an independent project, not endorsed by Elexon or NESO.

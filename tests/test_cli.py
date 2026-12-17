@@ -97,3 +97,22 @@ def test_bad_backfill_arguments_exit_with_2(arguments):
     with pytest.raises(SystemExit) as stopped:
         cli.build_parser().parse_args(arguments)
     assert stopped.value.code == 2
+
+
+def test_status_command_prints_the_database_size(monkeypatch, capsys, tmp_path, keep_process_state):
+    page = {
+        'last_run': {'status': 'success'},
+        'database': {'size_bytes': 5 * 1024**2,
+                     'largest_tables': [{'name': 'bronze.elexon_freq', 'size_bytes': 3 * 1024**2}]},
+    }
+    written = []
+    monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(object()))
+    monkeypatch.setattr('gridpipe.status.build_status', lambda conn: page)
+    monkeypatch.setattr('gridpipe.status.write_site', lambda out, status: written.append(out))
+
+    assert cli.main(['status', '--out', str(tmp_path / 'site')]) == 0
+
+    output = capsys.readouterr().out
+    assert 'status page written to' in output and '(last run: success)' in output
+    assert 'database 5.0 MB; largest: bronze.elexon_freq 3.0 MB' in output
+    assert written == [tmp_path / 'site']

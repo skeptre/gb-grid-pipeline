@@ -5,6 +5,7 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
+import psycopg
 import pytest
 
 from gridpipe.config import Settings
@@ -102,6 +103,8 @@ def test_a_broken_source_fails_the_run_but_not_the_others(db_conn, tmp_path, no_
 
     row = db_conn.execute('SELECT status, error_message FROM ops.pipeline_runs').fetchone()
     assert row[0] == 'failed' and 'carbon_regional' in row[1]
+    assert row[1].startswith('carbon_regional [api_error]: ')
+    assert result.categories == {'carbon_regional': 'api_error'}
 
 
 def test_fail_on_purpose_marks_the_run_failed(db_conn, tmp_path):
@@ -116,6 +119,10 @@ def test_fail_on_purpose_marks_the_run_failed(db_conn, tmp_path):
     )
     assert result.status == 'failed'
     assert 'forced' in result.errors
+    assert result.categories == {'forced': 'other'}
+    assert db_conn.execute(
+        'SELECT error_message FROM ops.pipeline_runs'
+    ).fetchone()[0].startswith('forced [other]: ')
 
 
 def test_replay_of_a_revised_file_adds_one_version(db_conn, tmp_path):
@@ -438,7 +445,9 @@ def test_no_new_data_for_14_days_fails_the_run(db_conn, tmp_path):
                      store=store, conn=db_conn)
         assert result.status == 'failed'
         assert result.errors == {'freq': GAP_MESSAGE}
+        assert result.categories == {'freq': 'gap'}
         assert get_watermark(db_conn, 'freq') == seeded
+    assert last_run_row(db_conn)[2] == f'freq [gap]: {GAP_MESSAGE}'
 
 
 def test_the_gap_clears_once_data_arrives(db_conn, tmp_path):
@@ -466,6 +475,7 @@ def test_a_real_error_wins_over_the_gap_message(db_conn, tmp_path, no_waiting):
                  store=LocalStore(tmp_path / 'raw'), conn=db_conn)
     assert 'HTTP 500' in result.errors['freq']
     assert GAP_MESSAGE not in result.errors['freq']
+    assert result.categories == {'freq': 'api_error'}
 
 
 # ----------------------------------------------- every run ends with a status
@@ -490,6 +500,7 @@ def test_an_interrupted_run_is_recorded_as_failed(db_conn, tmp_path, monkeypatch
     status, finished_at, message = last_run_row(db_conn)
     assert status == 'failed' and finished_at is not None
     assert 'interrupted' in message
+    assert message.startswith('run [interrupted]: ')
 
 
 def test_an_interrupted_backfill_is_recorded_as_failed(db_conn, tmp_path, monkeypatch):
@@ -513,6 +524,7 @@ def test_an_error_after_loading_does_not_leave_the_run_running(db_conn, tmp_path
     status, finished_at, message = last_run_row(db_conn)
     assert status == 'failed' and finished_at is not None
     assert 'watermark write failed' in message
+    assert message.startswith('run [other]: ')
 
 
 # ----------------------------------------- windows closest to now; future records
@@ -613,3 +625,102 @@ def test_the_watermark_is_the_newest_time_across_all_windows(db_conn, tmp_path):
     assert result.status == 'success' and result.sources[0].windows == 4
     assert get_watermark(db_conn, 'freq') == max(times)
     assert max(times) > NOW - timedelta(hours=1)  # it comes from the newest window
+
+
+# ------------------------------------------------- errors carry a fixed category
+
+
+def test_a_failed_source_is_tagged_with_its_category(db_conn, tmp_path, no_waiting):
+    run(Settings(data_dir=tmp_path), now=NOW, sources=['carbon_regional', 'fuelhh'],
+        client=fake_api(broken={'carbon_regional'}), store=LocalStore(tmp_path / 'raw'),
+        conn=db_conn)
+    message = last_run_row(db_conn)[2]
+    assert message.startswith('carbon_regional [api_error]: ')
+    assert 'first: FetchError: ' in message
+    assert 'fuelhh' not in message
+
+
+def test_a_store_failure_is_tagged_storage(db_conn, tmp_path, monkeypatch):
+    def cannot_save(self, key, data):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(LocalStore, 'put_bytes', cannot_save)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'storage'}
+    message = last_run_row(db_conn)[2]
+    assert message.startswith('freq [storage]: ')
+    assert 'first: OSError: disk full' in message
+
+
+def test_a_response_in_the_wrong_shape_is_tagged_bad_response(db_conn, tmp_path):
+    def wrong_shape(request):
+        return httpx.Response(200, json={'unexpected': []})
+
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'],
+                 client=make_client(httpx.MockTransport(wrong_shape)),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'bad_response'}
+
+
+def test_a_database_failure_while_loading_is_tagged_database(db_conn, tmp_path, monkeypatch):
+    def refuses(*args, **kwargs):
+        raise psycopg.OperationalError('server closed the connection')
+
+    monkeypatch.setattr('gridpipe.ingest.load_batch', refuses)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'database'}
+
+
+def test_with_several_failed_windows_the_first_failure_gives_the_category(
+    db_conn, tmp_path, no_waiting
+):
+    newest_two = set(FREQ_FROMS[2:])
+    result = seeded_run(
+        db_conn, tmp_path, 'freq', FREQ_SEED,
+        fail_if=lambda r: r.url.params['measurementDateTimeFrom'] in newest_two,
+    )
+    assert result.categories == {'freq': 'api_error'}
+    assert last_run_row(db_conn)[2].startswith('freq [api_error]: 2 of 4 windows failed')
+
+
+class BrokenStore(LocalStore):
+    def put_bytes(self, key, data):
+        raise OSError('disk full')
+
+
+def test_the_category_comes_from_the_first_failed_window_not_the_last(
+    db_conn, tmp_path, no_waiting
+):
+    # Newest window first: its fetch fails (api_error); the next window is fetched fine
+    # but cannot be saved (storage). The run reports the first one.
+    set_watermark(db_conn, 'freq', FREQ_SEED)
+    newest = FREQ_FROMS[3]
+    result = run(
+        Settings(data_dir=tmp_path), now=NOW, sources=['freq'],
+        client=fake_api(fail_if=lambda r: r.url.params['measurementDateTimeFrom'] == newest),
+        store=BrokenStore(tmp_path / 'raw'), conn=db_conn,
+    )
+    assert result.categories == {'freq': 'api_error'}
+    assert last_run_row(db_conn)[2].startswith('freq [api_error]: 2 of 4 windows failed')
+
+
+def test_a_bug_in_our_own_code_is_not_blamed_on_the_data_service(db_conn, tmp_path, monkeypatch):
+    def bad_key(*args, **kwargs):
+        raise ValueError('our bug')
+
+    monkeypatch.setattr('gridpipe.ingest.raw_key', bad_key)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'other'}
+
+
+def test_a_type_error_in_the_loader_is_other_not_database(db_conn, tmp_path, monkeypatch):
+    def bad_load(*args, **kwargs):
+        raise TypeError('our bug')
+
+    monkeypatch.setattr('gridpipe.ingest.load_batch', bad_load)
+    result = run(Settings(data_dir=tmp_path), now=NOW, sources=['freq'], client=fake_api(),
+                 store=LocalStore(tmp_path / 'raw'), conn=db_conn)
+    assert result.categories == {'freq': 'other'}
