@@ -1,0 +1,20 @@
+name = "gb-grid-scheduler"
+main = "src/index.js"
+
+# No public *.workers.dev URL: this Worker only runs on its cron trigger.
+workers_dev = false
+compatibility_date = "2026-12-01"
+
+# Cron triggers always run in UTC.
+[triggers]
+crons = ["53 * * * *"]
+
+[vars]
+GITHUB_REPO = "skeptre/gb-grid-pipeline"
+WORKFLOW_FILE = "pipeline.yml"
+GIT_REF = "master"
+
+# The token is NOT here. Set it with: npx wrangler secret put GITHUB_TOKEN
+
+[observability]
+enabled = true
