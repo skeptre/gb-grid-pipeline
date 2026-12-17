@@ -17,7 +17,15 @@ The alert is one GitHub issue with the label `pipeline-failure`, assigned
 to the repository owner. Later failures add comments to it. The next
 successful run closes it, so a closed issue means it recovered by itself.
 
-Useful queries (connect with the settings in `.env.azure`):
+Useful queries (connect with the settings in `.env.pipeline`). **Every query and
+command in this runbook uses `.env.pipeline`, the pipeline's own login**, so the
+objects it makes belong to the login that the hourly run uses. The only two
+exceptions are `setup-pipeline-login` and `set-github-login --to admin`: they
+need the admin. Why this matters: anything the admin creates on the login's
+tables (a trigger, a function) would run with the admin's rights the next time
+the admin touches those tables (see ADR 0009). Before the switch (see "Switch
+to the pipeline login") that file does not exist yet. Until then, read with
+`.env.azure` and write nothing; the setup repairs anything the admin made.
 
 ```sql
 -- The last runs
@@ -202,7 +210,7 @@ the path. So download with the folders kept, and give the folder:
 
 ```powershell
 az storage blob download-batch --account-name <acct> --auth-mode login --source raw --destination .\raw-copy --pattern "fuelhh/2026/12/09/*"
-uv run gridpipe --env-file .env.azure replay --source fuelhh .\raw-copy\fuelhh\2026\12\09
+uv run gridpipe --env-file .env.pipeline replay --source fuelhh .\raw-copy\fuelhh\2026\12\09
 ```
 
 - A folder is searched for `*.json` and `*.json.gz`.
@@ -251,7 +259,7 @@ run on its own (see "A large bronze" below).
 PowerShell, from the repository folder, read the file into the session:
 
 ```powershell
-Get-Content .env.azure | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach-Object {
+Get-Content .env.pipeline | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach-Object {
     $name, $value = $_ -split '=', 2
     Set-Item -Path "Env:$($name.Trim())" -Value $value.Trim()
 }
@@ -260,6 +268,12 @@ Get-Content .env.azure | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach
 `psql` and `gridpipe` then read `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest
 from the session. Close the window afterwards. Do not type the password into
 a command.
+
+**Use only one file per window.** A value already in the session beats
+`--env-file`, so a window that holds the admin's settings would run a command
+meant for the pipeline login as the admin. `gridpipe` stops with exit 2 and
+says so when it sees that. Do not use this loader for `setup-pipeline-login`
+or `set-github-login`: they read their file themselves, in a new window.
 
 ### Before merging (read-only)
 
@@ -310,9 +324,13 @@ Disable), make sure no run is in progress, load your settings as above, and:
 
 ```powershell
 $env:PGOPTIONS = '-c gridpipe.v004_confirm=yes'
-uv run gridpipe --env-file .env.azure migrate
+uv run gridpipe --env-file .env.pipeline migrate
 Remove-Item Env:PGOPTIONS
 ```
+
+(V004's own error message names `.env.azure`. A migration file that was applied
+cannot change, so the message stays. Use `.env.pipeline`. If the switch is not
+done yet, that file does not exist: run the switch first.)
 
 Then enable the workflow again. Expect about twice the disk use afterwards;
 `VACUUM FULL` on the five bronze tables gives it back if the disk gets tight
@@ -346,7 +364,7 @@ quarantine change (V005) is applied, undo that first
 
 1. Make sure no pipeline run is in progress, or disable the workflow
    (Actions → Pipeline → Disable).
-2. Load the settings from `.env.azure` (see above) and check where you are
+2. Load the settings from `.env.pipeline` (see above) and check where you are
    connected. It must be the Azure server, not a local database:
    `psql -c "select current_database(), inet_server_addr()"`.
 3. `psql -v ON_ERROR_STOP=1 -f scripts/undo_v004.sql`. The script is one
@@ -448,8 +466,194 @@ To get an email when runs stop altogether, set the secret
   days of sign-up, or Azure switches it off. Free amounts continue for 12
   months after that.
 - **Budget alert:** after upgrading, run `infra/deploy.ps1 -BudgetEmail you@example.com`.
+  (amount 5, an email at 50% actual and at 100% forecast: right for the free
+  year, when the normal bill is 0).
 - **Month 11:** decide whether to keep it running (billed from month 13) or
   run `infra/teardown.ps1`.
+- **Month 13:** change the budget, or it emails every month
+  ([Month 13 budget](#month-13-budget)).
+
+## Switch to the pipeline login
+
+Do this when PR 3 and PR 6 are merged to master and one scheduled run after
+that merge is green. Not before: until then master's old `deploy.ps1` and
+docs are live, and one run of that old script would quietly put the admin
+password back into GitHub. (The owner decided this order on 15 Dec 2026.)
+
+What it does: GitHub's `PGUSER` and `PGPASSWORD` stop being the admin's. They
+become `gridpipe`, a login that owns the project schemas and can do nothing
+else (no roles, no databases, no admin role). The admin password then never
+leaves your computer. The names (server, user, database) stay public
+variables on purpose; only the passwords are secret.
+
+About 20 minutes. Check first:
+
+- The last scheduled run is green. If not, you cannot tell a login fault from
+  an old fault.
+- No backfill or hand-run migration is pending, and nothing was merged to
+  master in the last hour (so a red run points at one change).
+- Your IP can reach the database (the `deployer` firewall rule; see "Database
+  unreachable"). Nothing else reads the database (a run is not in progress).
+
+Use a **new window** (no env file loaded into it; see "Use only one file per
+window" above). From a checkout of master:
+
+1. `git checkout master`, `git pull`, `uv sync`.
+2. Disable the workflow, then check that no run is unfinished (queued and
+   waiting runs count, not only running ones). The second command must print `0`:
+   ```powershell
+   gh workflow disable pipeline.yml --repo skeptre/gb-grid-pipeline
+   gh run list --workflow pipeline.yml --repo skeptre/gb-grid-pipeline --json status --jq '[.[] | select(.status != "completed")] | length'
+   ```
+   If it prints more than 0, wait (or cancel the run) and ask again.
+3. Read-only look: `uv run gridpipe --env-file .env.azure setup-pipeline-login --check`.
+4. **Rehearsal (required):** `uv run gridpipe --env-file .env.azure setup-pipeline-login --rehearse`.
+   It does the whole change, tests it as the login, and rolls it back. It must
+   end with `rehearsal OK, rolled back`. Send the report it prints (it has no
+   secrets) to Claude. On any refusal or error: stop, enable the workflow
+   (`gh workflow enable pipeline.yml --repo skeptre/gb-grid-pipeline`), report.
+5. Switch: `uv run gridpipe --env-file .env.azure setup-pipeline-login`.
+   It is one transaction: if it fails, nothing changed. It writes
+   `.env.pipeline` (the password is never printed). If the file could not be
+   written the output says so: use `--rotate` (see "Rotate the pipeline password").
+6. `uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline`.
+   It checks the sign-in, prints `GitHub PGUSER will be: gridpipe`, refuses
+   unless the workflow is disabled, sets the variable and the secret, and reads
+   the variable back, and turns the run-time guard on (see below). If it stops
+   half way, run it again.
+7. Enable the workflow and run it once by hand:
+   ```powershell
+   gh workflow enable pipeline.yml --repo skeptre/gb-grid-pipeline
+   gh workflow run pipeline.yml --repo skeptre/gb-grid-pipeline
+   ```
+   It must be green, and so must the next scheduled run. Then
+   `uv run gridpipe --env-file .env.azure setup-pipeline-login --check` must exit 0 (no drift).
+8. From now on, every command that writes uses `.env.pipeline`.
+9. **On the day of the switch, after the first green scheduled run**, re-run
+   `.\infra\deploy.ps1` from master (with PR 6 merged). Until then the admin
+   password that GitHub used to hold is still valid (GitHub keeps no history of
+   a secret, but anyone who saw it, or a log or copy of it, still has it). The
+   re-run gives the admin a new password, written only to `.env.azure`. Check that it does not stop at the guard, that
+   `.env.azure` has a new admin password, and that the next run is green.
+   (Nothing about the pipeline's login changes.)
+10. At month 12: [Month 13 budget](#month-13-budget).
+
+### The run-time guard
+
+After the switch, `COMMENT ON SCHEMA ops` holds `gridpipe-login=<name>`. Every
+`migrate`, `run`, `backfill` and `replay` first reads it. A run that signs in as
+anyone else (for example the admin, because a GitHub secret was put back by
+hand), or as a role that can create roles, stops at once with exit code 2 and a
+message. Before the switch there is no marker and nothing changes. The setup
+and `set-github-login --to pipeline` write it; `set-github-login --to admin` and
+`setup-pipeline-login --undo` remove it. `status` and `record-dbt-results` read
+it too.
+
+A repair (the setup without flags) turns the guard on. So if GitHub still holds
+the admin when you repair, runs will be refused: run `set-github-login --to
+admin` or `--to pipeline` to make GitHub and the guard agree.
+
+The guard catches mistakes, not an attacker who holds the pipeline login: the
+login owns `ops`, so it can clear the comment. Against a leak, rotate the
+password.
+
+If the guard stops a run you want, do not edit the comment by hand. Go back on
+purpose ("Go back to the admin login"), or fix the secret (`set-github-login --to
+pipeline`).
+
+### Notes
+
+- `setup-pipeline-login` writes `.env.pipeline` next to the `--env-file` you give
+  it (change with `--out`). Keep both files out of folders that others can read.
+- On Windows the file permission `0600` does nothing. Keep the checkout in a
+  folder that only you can read (your user folder), and do not put it in a
+  shared or synced folder.
+- The switch also tries `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, so the
+  login cannot leave objects there. If the admin is not the owner of `public`
+  it only warns: close it as the owner.
+- `--check` also lists what the login owns outside the project schemas. That is
+  drift (exit 3): the pipeline never creates such things. `--undo` refuses while
+  they exist, because it would hand them to the admin.
+
+## A run fails with "permission denied for ..." or "must be owner of ..."
+
+Always the first step: the login does not own something the admin made (an
+`.env.azure` command, a hand-run script). Nothing is undone by the fix.
+
+1. Disable the workflow and check that no run is unfinished (as in step 2 above).
+2. `uv run gridpipe --env-file .env.azure setup-pipeline-login --check` lists
+   the objects the login does not own (and every schema with its owner).
+3. `uv run gridpipe --env-file .env.azure setup-pipeline-login` (no flags) hands
+   them to the login. The login's password stays the same, and no file is written.
+4. Enable the workflow, run it once. If you used `.env.azure` by mistake for a
+   command that writes, this is the same repair.
+
+## Rotate the pipeline password
+
+Needed if `.env.pipeline` is lost, or the password may have leaked. Breaks the
+runs until GitHub has the new one, so disable the workflow first.
+
+1. Disable the workflow, and check that no run is unfinished.
+2. `uv run gridpipe --env-file .env.azure setup-pipeline-login --rotate`
+   (new `.env.pipeline`; the old password stops working). It first blocks the
+   login, ends all of its open sessions, sets the new password, allows the login
+   again, and ends its sessions once more after the change is saved (a session
+   opened during the change would otherwise have used the old password). A
+   session that signs in with the old password after that fails.
+3. `uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline`.
+4. Enable the workflow and run it once.
+
+## Go back to the admin login
+
+The admin password does not change, so this needs no database change apart from
+the guard comment. The admin keeps working on the objects the login owns, and the run-time guard is turned
+off.
+
+**Not if the pipeline password may have leaked: rotate instead** ("Rotate the
+pipeline password"). Never fall back to the admin after a leak: admin work on
+tables the login owns runs the login's triggers and functions with the admin's
+rights (ADR 0009).
+
+1. Disable the workflow.
+2. `uv run gridpipe --env-file .env.azure set-github-login --to admin`
+   (it prints `GitHub PGUSER will be: gridadmin`, and turns the guard off).
+3. Enable the workflow and run it once.
+
+## Remove the pipeline login
+
+Only after the admin is back in GitHub
+(`uv run gridpipe --env-file .env.azure set-github-login --to admin`, see
+"Go back to the admin login"), with the workflow disabled. The command refuses
+while GitHub's `PGUSER` is still the login (and, if `gh` cannot be asked,
+unless you add `--force`).
+
+`uv run gridpipe --env-file .env.azure setup-pipeline-login --undo`
+
+Everything the login owned goes back to the admin and the login is dropped.
+
+## Month 13 budget
+
+Your Azure free account started on 13 Dec 2026, so month 13 begins around
+13 Dec 2027 (check the date on the subscription's page). From then the server
+is billed, and the free-year budget (amount 5, email at 50%) would send an email
+every month. The rule: every alert line (amount x threshold) must sit above the
+normal monthly bill, so only an unusual month sends an email.
+
+Before month 13 starts, change it (the expected bill is about 14 in your
+currency; that is an estimate, plus or minus 1):
+
+```powershell
+az deployment group create -g rg-gb-grid -n gb-grid-budget -f infra/budget.bicep -p budgetContactEmail=<email> budgetAmount=16 actualThreshold=100
+```
+
+Alerts then sit at 16 (actual) and 16 (forecast). After the first paid month,
+set the amount from its real bill (about 1.2 times the bill) and run the same
+command again with that `budgetAmount`.
+
+`deploy.ps1 -BudgetEmail` would reset the budget to amount 5 and 50% (its
+defaults), so do not use it after month 12 without those parameters. If Azure
+refuses the redeploy because of the start date, pass the original one:
+`budgetStartDate=<date>` from `az consumption budget show --budget-name gb-grid-monthly-budget -g rg-gb-grid`.
 
 ## Test the alerting
 
@@ -508,10 +712,10 @@ timeout cannot stop it half way (it would roll back, and nothing would be lost,
 but the hourly job would fail each hour):
 
 1. Actions → Pipeline → Disable workflow. Make sure no run is in progress.
-2. Load the settings from `.env.azure` (see "Before and after merging the
+2. Load the settings from `.env.pipeline` (see "Before and after merging the
    fetch-time change") and check the server:
    `psql -c "select current_database(), inet_server_addr()"`.
-3. `uv run gridpipe --env-file .env.azure migrate`. It prints `applied: [5]`.
+3. `uv run gridpipe --env-file .env.pipeline migrate`. It prints `applied: [5]`.
 4. Enable the workflow again.
 
 Expect the peak disk use to be about 2.4 times the table's size, plus the write-ahead log.
@@ -538,7 +742,7 @@ a bad record, so every batch with a repeated bad record would fail. In this orde
 
 1. Disable the workflow (Actions → Pipeline → Disable) and make sure no run is
    in progress.
-2. Load the settings from `.env.azure` and check that you are on the Azure
+2. Load the settings from `.env.pipeline` and check that you are on the Azure
    server: `psql -c "select current_database(), inet_server_addr()"`.
 3. `psql -v ON_ERROR_STOP=1 -f scripts/undo_v005.sql`. The script is one
    statement, so it completes or changes nothing. It refuses unless V005 is the

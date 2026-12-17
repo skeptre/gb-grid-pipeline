@@ -8,7 +8,12 @@
         .\infra\deploy.ps1
 
     It is safe to run again: every step either creates what is missing or
-    updates what is there. Running it again also rotates the database password.
+    updates what is there.
+
+    Running it again is safe for the pipeline: the admin gets a new password, written only to .env.azure;
+    the pipeline's own login is not touched.
+    GitHub holds the pipeline's login (set by `gridpipe set-github-login`),
+    never the admin's password. See docs/AZURE_SETUP.md.
 
     What it does, in order:
       1. Checks you are signed in to Azure and shows the subscription.
@@ -17,11 +22,12 @@
       3. Creates the resource group (if missing).
       4. Creates the identity GitHub Actions signs in as (an Entra app with a
          federated credential, so no client secret exists anywhere).
-      5. Generates a database password (never printed, never committed).
+      5. Generates a new admin password (never printed, never committed).
       6. Deploys infra/main.bicep: storage, PostgreSQL, roles.
       7. Optional: deploys infra/budget.bicep when you pass -BudgetEmail.
       8. Saves the connection details to .env.azure (git-ignored).
       9. Sets the GitHub secrets and variables, if the gh CLI is signed in.
+         Not the database login: that is the owner's own step (see above).
 
 .EXAMPLE
     .\infra\deploy.ps1
@@ -54,7 +60,9 @@ function Invoke-Az {
     # not throw in PowerShell, so the exit code has to be checked by hand.
     $output = & az @args
     if ($LASTEXITCODE -ne 0) {
-        throw "az $($args -join ' ') failed (exit code $LASTEXITCODE)"
+        # Only the first three words (for example "az postgres flexible-server"): the rest
+        # can hold a password (--parameters adminPassword=...), and an error text is logged.
+        throw "az $($args[0..2] -join ' ') failed (exit code $LASTEXITCODE)"
     }
     return $output
 }
@@ -75,6 +83,42 @@ function Test-GhSignedIn {
     $ErrorActionPreference = 'Continue'
     & gh auth status 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
+}
+
+function Get-GhVariable {
+    # The value of a GitHub variable, or $null when it is unknown: gh missing,
+    # not signed in, a missing scope, no network, an old gh without
+    # `variable get`, no such variable, or an empty value. Every failure is
+    # "unknown", and the caller treats unknown as "ask".
+    param([string]$Name)
+    if (-not (Test-GhSignedIn)) { return $null }
+    $ErrorActionPreference = 'Continue'
+    $value = & gh variable get $Name --repo $Repo 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $text = ("$value").Trim()
+    if (-not $text) { return $null }
+    return $text
+}
+
+function Get-AdminLoginName {
+    # The admin's login: PGUSER in .env.azure, else the Bicep default.
+    $file = Join-Path (Split-Path $PSScriptRoot -Parent) '.env.azure'
+    if (Test-Path $file) {
+        $line = Get-Content $file | Where-Object { $_ -match '^\s*PGUSER\s*=' } | Select-Object -First 1
+        if ($line) {
+            $name = ($line -split '=', 2)[1].Trim()
+            if ($name) { return $name }
+        }
+    }
+    return 'gridadmin'
+}
+
+function Test-ReRunNeedsAsking {
+    # Fails closed. Go on without asking ONLY when GitHub is known to hold a
+    # login that is not the admin. Unknown, or the admin: ask.
+    param([string]$GithubUser, [string]$AdminUser)
+    if (-not $GithubUser) { return $true }
+    return ($GithubUser -eq $AdminUser)
 }
 
 function New-DatabasePassword {
@@ -146,12 +190,48 @@ if (-not $SkipRegionCheck) {
 
 # ------------------------------------------------------- 3. resource group
 
-if ((Invoke-Az group exists --name $ResourceGroup) -eq 'true') {
+$groupExisted = ((Invoke-Az group exists --name $ResourceGroup) -eq 'true')
+if ($groupExisted) {
     Write-Host "Resource group $ResourceGroup already exists." -ForegroundColor Cyan
 }
 else {
     Write-Host "Creating resource group $ResourceGroup in $Location..." -ForegroundColor Cyan
     Invoke-Az group create --name $ResourceGroup --location $Location --output none
+}
+
+# ---------------------------------- 3b. a re-run must not strand the pipeline
+
+# A re-run gives the admin a NEW password and writes it only to .env.azure.
+# If GitHub still holds the admin (the switch to the pipeline login was not
+# done, or was rolled back), the hourly run keeps the old password and fails.
+# So: go on without asking only when GitHub is known to hold a non-admin
+# login, or when there is no server yet (the first deploy). Anything else asks.
+$serverCount = 0
+if ($groupExisted) {
+    # Invoke-Az, not the quiet one: if the lookup fails the script stops.
+    # A JSON list of names: a query with parentheses can be mangled by a Windows az.cmd.
+    $serverJson = Invoke-Az postgres flexible-server list --resource-group $ResourceGroup --query '[].name' --output json
+    $serverText = (($serverJson | Out-String).Trim() -replace '\s', '')
+    if ($serverText -notmatch '^\[.*\]$') {
+        throw 'The server lookup gave an unusable answer (not a JSON list). Stopped before deploying; nothing was changed.'
+    }
+    $serverCount = if ($serverText -eq '[]') { 0 } else { 1 }
+}
+if ($serverCount -gt 0) {
+    $adminUser = Get-AdminLoginName
+    $githubUser = Get-GhVariable 'PGUSER'
+    if (Test-ReRunNeedsAsking -GithubUser $githubUser -AdminUser $adminUser) {
+        $shown = if ($githubUser) { $githubUser } else { 'unknown (gh could not read it)' }
+        Write-Warning ("A server already exists. A re-run gives the admin ($adminUser) a new password, written only to .env.azure. " +
+            "GitHub's PGUSER is: $shown. If GitHub still holds the admin, the hourly run keeps the OLD password and fails " +
+            'until you run: uv run gridpipe --env-file .env.azure set-github-login --to admin (workflow disabled). ' +
+            'If you have not switched to the pipeline login yet, do that first (docs/AZURE_SETUP.md).')
+        $go = Read-Host 'Run it anyway? (y/N)'
+        if ($go -notmatch '^[yY]') {
+            Write-Host 'Stopped before deploying. Nothing was changed on the server.'
+            exit 0
+        }
+    }
 }
 
 # --------------------------------------------- 4. identity for GitHub Actions
@@ -224,6 +304,8 @@ if (-not $deployerId) { $deployerId = '' }
 
 # ------------------------------------------------------------- 5. password
 
+# This is the ADMIN password. It goes to the Bicep deploy and to .env.azure,
+# never to GitHub (see "Running it again" in the header).
 $password = New-DatabasePassword
 
 try {
@@ -296,18 +378,18 @@ Write-Host "Connection details saved to $envFile" -ForegroundColor Green
 
 # -------------------------------------------------------------- 9. GitHub
 
+# Not set here: PGUSER and PGPASSWORD. They are the pipeline's own login, set by
+# `gridpipe set-github-login` (see "Running it again" in the header).
 $secrets = [ordered]@{
     AZURE_CLIENT_ID       = $appId
     AZURE_TENANT_ID       = $tenantId
     AZURE_SUBSCRIPTION_ID = $subscriptionId
-    PGPASSWORD            = $password
 }
 $variables = [ordered]@{
     AZURE_RESOURCE_GROUP  = $ResourceGroup
     AZURE_POSTGRES_SERVER = $server
     AZURE_STORAGE_ACCOUNT = $storageAccount
     PGHOST                = $dbHost
-    PGUSER                = $dbUser
     PGDATABASE            = $dbName
 }
 
@@ -331,7 +413,6 @@ else {
     Write-Host "    AZURE_CLIENT_ID       = $appId"
     Write-Host "    AZURE_TENANT_ID       = $tenantId"
     Write-Host "    AZURE_SUBSCRIPTION_ID = $subscriptionId"
-    Write-Host '    PGPASSWORD            = (copy the PGPASSWORD line from .env.azure)'
     Write-Host '  Variables:'
     foreach ($name in $variables.Keys) {
         Write-Host "    $name = $($variables[$name])"
@@ -342,5 +423,17 @@ Write-Host ''
 Write-Host 'Done.' -ForegroundColor Green
 Write-Host "  Storage account : $storageAccount ($Location)"
 Write-Host "  PostgreSQL      : $dbHost ($PostgresLocation)"
+Write-Host ''
+if ($serverCount -eq 0) {
+    Write-Host 'Next steps (new server). Keep the Pipeline workflow disabled until you have done them:' -ForegroundColor Yellow
+    Write-Host '  1. uv run gridpipe --env-file .env.azure setup-pipeline-login --rehearse'
+    Write-Host '  2. uv run gridpipe --env-file .env.azure setup-pipeline-login'
+    Write-Host '  3. uv run gridpipe --env-file .env.pipeline set-github-login --to pipeline'
+    Write-Host '  Then enable the workflow. See docs/AZURE_SETUP.md.'
+    Write-Host 'GitHub has no database login yet: the hourly run fails until you do them.' -ForegroundColor Yellow
+}
+else {
+    Write-Host "The pipeline's own login was not touched. The new admin password is only in .env.azure."
+}
 Write-Host ''
 

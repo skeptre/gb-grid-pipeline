@@ -1,6 +1,7 @@
 # 0006. Database password in a GitHub secret now, Entra sign-in later
 
-**Status:** accepted, 13 Dec 2026
+**Status:** accepted, 13 Dec 2026. Partly superseded by 0009: GitHub now holds the
+pipeline's own non-admin login, not the admin password.
 
 ## Decision
 

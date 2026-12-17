@@ -61,6 +61,21 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     )
 
 
+def read_env_file(path: Path) -> dict[str, str]:
+    """The KEY=VALUE lines of a file. Blank lines and # comments are skipped.
+
+    Only reads: nothing is put into the environment.
+    """
+    values: dict[str, str] = {}
+    for raw in Path(path).read_text(encoding='utf-8').splitlines():
+        line = raw.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
 def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
     """Read KEY=VALUE lines into the environment. Blank lines and # comments are skipped.
 
@@ -68,9 +83,28 @@ def load_env_file(path: Path, env: dict[str, str] | None = None) -> None:
     replaced by a file on disk.
     """
     target = os.environ if env is None else env
-    for raw in Path(path).read_text(encoding='utf-8').splitlines():
-        line = raw.strip()
-        if not line or line.startswith('#') or '=' not in line:
-            continue
-        key, value = line.split('=', 1)
-        target.setdefault(key.strip(), value.strip())
+    for key, value in read_env_file(path).items():
+        target.setdefault(key, value)
+
+
+# The settings that decide which database, and who signs in.
+DATABASE_KEYS = (
+    'PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'PGSSLMODE', 'PGSERVICE', 'PGOPTIONS',
+)
+
+
+def env_conflicts(file_values: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
+    """Where the shell already holds a different database setting than the file.
+
+    `--env-file` never overrides the shell (see load_env_file). So a window that
+    still holds the admin's settings would quietly run a command meant for the
+    pipeline login, or the other way round. A password is never shown.
+    """
+    found = []
+    for key in DATABASE_KEYS:
+        if key in file_values and key in environ and environ[key] != file_values[key]:
+            if key == 'PGPASSWORD':
+                found.append('a different PGPASSWORD than the file')
+            else:
+                found.append(f'{key}={environ[key]} (the file says {key}={file_values[key]})')
+    return found

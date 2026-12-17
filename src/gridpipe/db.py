@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import psycopg
+from psycopg import sql
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,77 @@ MIGRATION_LOCK_ID = 7_340_001
 
 class MigrationError(Exception):
     pass
+
+
+class LoginGuardError(Exception):
+    """The run was started as the wrong login, after the switch to the pipeline login."""
+
+
+# `COMMENT ON SCHEMA ops` holds the name of the pipeline login once the switch is done.
+# It needs no migration. `setup-pipeline-login` and `set-github-login` write and clear it.
+LOGIN_MARKER = 'gridpipe-login='
+
+
+def read_login_marker(conn: psycopg.Connection) -> str | None:
+    """The pipeline login this database was switched to, or None before the switch."""
+    row = conn.execute(
+        "SELECT pg_catalog.obj_description(oid, 'pg_namespace') FROM pg_catalog.pg_namespace "
+        "WHERE nspname = 'ops'"
+    ).fetchone()
+    comment = row[0] if row else None
+    if comment and comment.startswith(LOGIN_MARKER):
+        return comment[len(LOGIN_MARKER):].strip() or None
+    return None
+
+
+def set_login_marker(conn: psycopg.Connection, login: str) -> bool:
+    """Write the marker. False when there is no ops schema yet (a fresh database)."""
+    if not conn.execute("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'ops'").fetchone():
+        return False
+    conn.execute(
+        sql.SQL('COMMENT ON SCHEMA ops IS {}').format(sql.Literal(LOGIN_MARKER + login))
+    )
+    return True
+
+
+def clear_login_marker(conn: psycopg.Connection) -> bool:
+    """Remove the marker (only ours: any other comment is left alone). True if it was there."""
+    if read_login_marker(conn) is None:
+        return False
+    conn.execute('COMMENT ON SCHEMA ops IS NULL')
+    return True
+
+
+def check_pipeline_login(conn: psycopg.Connection) -> None:
+    """After the switch, refuse any run that is not the pipeline login, or that has too much power.
+
+    Before the switch (no marker) nothing changes. The run-time guard exists because the
+    workflow files cannot say which login they use: only the variable PGUSER does.
+    """
+    name = read_login_marker(conn)
+    if name is None:
+        return
+    user, powerful = conn.execute(
+        'SELECT current_user, (SELECT rolcreaterole OR rolsuper FROM pg_catalog.pg_roles '
+        'WHERE rolname = current_user)'
+    ).fetchone()
+    back = (
+        'To go back to the admin login on purpose: disable the workflow, run '
+        '`gridpipe --env-file .env.azure set-github-login --to admin`, then enable it '
+        '(docs/RUNBOOK.md, "Go back to the admin login"). '
+        'If the pipeline password may have leaked, rotate it instead '
+        '(`setup-pipeline-login --rotate`): never fall back to the admin.'
+    )
+    if user != name:
+        raise LoginGuardError(
+            f'this database now belongs to the pipeline login {name}, but this run signed in '
+            f'as {user}. {back}'
+        )
+    if powerful:
+        raise LoginGuardError(
+            f'{user} is the pipeline login but it has CREATEROLE or SUPERUSER, so it is not '
+            f'the small login it should be. Fix it with `setup-pipeline-login` (repair). {back}'
+        )
 
 
 def connect() -> psycopg.Connection:
@@ -51,6 +123,7 @@ def apply_migrations(conn: psycopg.Connection, directory: Path = MIGRATIONS_DIR)
     applied and has since been edited is an error: fix forward with a new
     file instead.
     """
+    check_pipeline_login(conn)
     files = _migration_files(directory)
     with conn.transaction():
         conn.execute('SELECT pg_advisory_xact_lock(%s)', (MIGRATION_LOCK_ID,))

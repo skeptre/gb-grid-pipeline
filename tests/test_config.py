@@ -33,3 +33,11 @@ def test_env_file_does_not_override_existing_values(tmp_path: Path):
     env = {'PGHOST': 'already-set'}
     load_env_file(path, env)
     assert env == {'PGHOST': 'already-set', 'PGUSER': 'grid'}
+
+
+def test_read_env_file_only_reads(tmp_path: Path):
+    from gridpipe.config import read_env_file
+
+    path = tmp_path / '.env'
+    path.write_text('# c\nPGHOST = h \nPGUSER=u=v\nbad line\n\n', encoding='utf-8')
+    assert read_env_file(path) == {'PGHOST': 'h', 'PGUSER': 'u=v'}
