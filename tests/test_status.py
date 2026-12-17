@@ -1,4 +1,5 @@
 import json
+import secrets
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -517,3 +518,47 @@ def test_database_line_is_readable():
     assert format_database(database) == (
         'database 1.2 GB; largest: bronze.elexon_freq 812.4 MB, ops.quarantine 48.0 kB'
     )
+
+
+# ------------------------------------------------- a failed dashboard export (PR 4)
+
+EXPORT_LINE = 'Dashboard data was not updated ({}).'
+
+
+def with_export_failure(status, category='timeout'):
+    status['dashboard_export'] = {'ok': False, 'category': category}
+    return status
+
+
+def test_an_export_failure_lifts_ok_to_warn_with_the_line():
+    result = verdict(with_export_failure(make_status()))
+    assert result['state'] == 'warn'
+    assert result['heading'] == 'Running, but the dashboard data was not updated.'
+    assert result['details'] == [EXPORT_LINE.format('timeout')]
+
+
+@pytest.mark.parametrize('status', [
+    pytest.param(with_run(status='failed', problems=[{'part': 'run', 'category': 'other'}]),
+                 id='failed run'),
+    pytest.param(with_source('freq', freshness='stale', last_new_rows_at='2026-12-01T00:00:00Z'),
+                 id='stale source'),
+    pytest.param(with_source('freq', freshness='late'), id='late source'),
+])
+def test_an_export_failure_keeps_a_worse_state_and_adds_the_line(status):
+    before = verdict(status)
+    after = verdict(with_export_failure(status, 'database'))
+    assert (after['state'], after['heading']) == (before['state'], before['heading'])
+    assert after['details'] == [*before['details'], EXPORT_LINE.format('database')]
+
+
+def test_an_export_failure_with_an_unknown_category_says_other():
+    # a made-up category that looks like a secret: it must never reach the page
+    odd = 'password=' + secrets.token_urlsafe(12)
+    result = verdict(with_export_failure(make_status(), odd))
+    assert odd not in str(result)
+    assert result['details'] == [EXPORT_LINE.format('other')]
+
+
+def test_an_export_that_worked_changes_nothing():
+    plain = verdict(make_status())
+    assert verdict(make_status(dashboard_export={'ok': True})) == plain

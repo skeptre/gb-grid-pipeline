@@ -4,9 +4,11 @@ A data pipeline for live data from the Great Britain electricity grid. Every
 hour it loads generation by fuel type, demand, wind forecasts, grid
 frequency and regional carbon intensity forecasts into PostgreSQL on Azure.
 It keeps every revision of every figure, models and tests the data with
-dbt, raises an alert when a run fails, and publishes a status page.
+dbt, raises an alert when a run fails, and publishes a status page and the
+data files for a dashboard.
 
 - **Status page:** published to GitHub Pages once it is switched on (see [Running it](#running-it))
+- **Dashboard:** `dashboard.html` on the same site, five charts of the last 7, 30 or 90 days (see [The dashboard page](#the-dashboard-page))
 - **Stack:** Python 3.11, PostgreSQL 16, dbt, GitHub Actions, Azure (Bicep, PostgreSQL Flexible Server, Blob Storage, Entra OIDC)
 
 ## How it works
@@ -91,6 +93,83 @@ sequenceDiagram
 | `gold_frequency_halfhourly` | half hour: min, max and mean Hz, seconds outside 49.8–50.2 Hz |
 | `gold_carbon_regional_daily` | day × region: mean, min and max forecast carbon intensity |
 
+### Dashboard data
+
+`gridpipe status --out site` also writes `site/data/*.json`, so the published
+site carries the gold numbers, and [the dashboard page](#the-dashboard-page)
+reads them. The files are plain JSON in one object each:
+`generated_at`, `columns`, `rows` (a list per row, in column order), `attribution` and `changes`.
+Every file carries its own licence text, because a file can be fetched on its own.
+`NaN` has no JSON form and is written as `null`.
+
+| File | Rows | Source |
+| --- | --- | --- |
+| `meta.json` | one object | what exists: days present, incomplete (fewer half hours or fuel types than expected) and missing; regions; per file rows, period covered, sources and whether its table was missing; `export_error` |
+| `daily_summary.json` | every UK day | `gold_daily_summary` |
+| `wind_forecast_error_daily.json` | every day × 4 horizons | `gold_wind_forecast_error` |
+| `carbon_regional_daily.json` | every day (and about 4 forecast days) × 18 regions | `gold_carbon_regional_daily` |
+| `halfhourly_90d.json` | every half hour of the last 90 UK days | `gold_generation_halfhourly`, with the GB carbon forecast from `silver_carbon_regional` |
+| `frequency_halfhourly_90d.json` | every half hour of the last 90 UK days | `gold_frequency_halfhourly` |
+
+- The export reads **only** gold and `silver_carbon_regional`, never bronze,
+  `ops.quarantine` or raw responses. It runs in one `REPEATABLE READ READ ONLY`
+  transaction with a 60 s statement timeout, so the files agree with each other.
+- "Last 90 days" starts at UK midnight of (UK today − 89 days). That bound is
+  worked out in Python for its own date and passed to the queries, so a clock
+  change does not cut off half hours (a test covers 22 Jan 2027, whose window starts
+  on the 50-period day 25 Oct 2026).
+- If the export fails, the status page is still written and the run still
+  passes, but the headline says "Dashboard data was not updated (category)" (see
+  the [runbook](docs/RUNBOOK.md#the-status-page-says-dashboard-data-was-not-updated)).
+  A table that does not exist gives an empty file with `missing: true`.
+- Size: about 0.7 MB in all (190 kB compressed) for 100 days; the 90-day files are
+  the largest. See [decision 0008](docs/decisions/0008-dashboard-data-is-published.md).
+
+### The dashboard page
+
+`dashboard.html` (with `dashboard-core.js`, `dashboard.js` and `dashboard.css`, after
+`status.css`) is a
+static page next to `index.html`; the masthead of each links to the other. It asks the
+site for `status.json` and `data/*.json` and nothing else (the content security policy is
+the same as the status page's, and there is no inline script or style).
+
+- **Five charts:** the generation mix with demand; wind share over forecast carbon
+  intensity on one time axis; carbon intensity by region (ranked); wind forecast error by
+  horizon; time outside 49.8-50.2 Hz. Each has a short text alternative (three or four
+  sentences), a readout for hover, touch and the arrow keys, and a "Show these numbers as a
+  table" table.
+- **Range:** 7, 30 or 90 days (default 30), kept in the address as `#d=7`, `#d=30`, `#d=90`.
+  The axis never starts before the first day that has data (`meta.days.first`), so with
+  3 days of data the 90-day view shows 3 days, a note says "Data starts 13 Dec", and the
+  headline says "in the 3 days since 13 Dec". Only days after that can be "missing".
+- **What the numbers are.** The page's calculations and sentences live in
+  `dashboard-core.js` (no DOM, tested in node: `tests/js/dashboard_core.test.mjs`).
+  GB carbon intensity is one figure everywhere: the mean of all half hours that exist,
+  so today counts up to now. The regional chart leaves today out (its daily rows average
+  the whole day's forecast) and says "finished days". Frequency seconds are "about", from
+  15-second readings; a day whose readings cover less than 99% of its half hours is drawn
+  as partial, a day with none as a gap, and neither is called "all day".
+- **Gaps are drawn, not hidden.** A missing day is a faint band with a dashed stub,
+  a day the data checks flagged as incomplete is hatched with a diamond, and today is a
+  dashed outline ("so far"). None of them relies on colour alone.
+- **States:** loading; "No data to show yet."; "Dashboard data could not be updated."
+  (the export failed: the page shows only that headline until the next good run, with
+  no copy of older data); "Dashboard data could not be loaded." (`meta.json` did not
+  load); and "Data is being updated. Reload in a minute." on a chart whose file is from a
+  different hour than `meta.json` (the page retries once first). A page whose data
+  is in another format (`schema_version`) or fails to draw shows "Dashboard data could not be
+  loaded." The credit lines always show. A banner shows the
+  pipeline verdict when it is a warning or a problem, and "No update for N hours." when the
+  data is over 2 hours old.
+- **Prices:** there is no price chart and no price code yet. When market files exist
+  (a later change), the page will show a price slot only if `meta.files` lists them.
+- **Limit:** a lasting export failure keeps the run green and opens no issue: only the
+  status page headline (a warning) and a `::warning::` line in the log show it. Failing
+  the run after the page is uploaded needs a workflow change, which is left to a later
+  workflow change that you approve by name.
+- Carbon intensity is always labelled a NESO forecast. Wind share is of
+  transmission-metered generation (most solar is not included).
+
 ### Numbers
 
 From the recorded real API responses used in the tests (9 Dec 2026 and the two 2026 clock-change days):
@@ -102,7 +181,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 458 pytest tests, plus 2 that need pwsh; dbt: 40 data tests + 4 unit tests |
+| Tests | 523 pytest tests, plus 2 that need pwsh; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
@@ -207,7 +286,7 @@ A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 
 | Path | What |
 | --- | --- |
-| `src/gridpipe/` | the `gridpipe` CLI: sources, HTTP client, loader, ingest flow, status page |
+| `src/gridpipe/` | the `gridpipe` CLI: sources, HTTP client, loader, ingest flow, status page, dashboard data export (`export.py`) |
 | `src/gridpipe/migrations/` | versioned SQL for the `ops` and `bronze` schemas |
 | `dbt/` | silver, intermediate and gold models, tests, the fuel type seed |
 | `tests/` | pytest suite and recorded API responses |

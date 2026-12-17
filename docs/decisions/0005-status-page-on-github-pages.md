@@ -1,6 +1,6 @@
 # 0005. The status page is a static file on GitHub Pages
 
-**Status:** accepted, 13 Dec 2026
+**Status:** accepted, 13 Dec 2026. Extended by [0008](0008-dashboard-data-is-published.md): the site also publishes the gold data files; everything below about what the status page may show still holds for `status.json`.
 
 ## Decision
 

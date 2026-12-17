@@ -413,12 +413,33 @@ def _problem_line(problem: dict) -> str:
     return f'{label}: {SENTENCES[problem["category"]]}.'
 
 
+# What `status['dashboard_export']['category']` may say (gridpipe.export.CATEGORIES).
+EXPORT_CATEGORIES = ('database', 'timeout', 'io', 'other')
+
+
 def verdict(status: dict) -> dict:
     """The headline of the page: {'state': 'ok'|'warn'|'fail', 'heading', 'details'}.
 
     The first rule that matches wins. (The page adds one more rule on top: if the
     page itself is older than 2 hours, it says so. That needs the reader's clock.)
+    One more rule comes last, because it never hides a worse state: if the dashboard
+    data was not updated (`status['dashboard_export']`), that is added as a detail,
+    and a state that was `ok` becomes `warn`.
     """
+    result = _verdict(status)
+    export = status.get('dashboard_export')
+    if export and not export.get('ok', True):
+        category = export.get('category')
+        if category not in EXPORT_CATEGORIES:
+            category = 'other'  # only a fixed word is ever published
+        result['details'].append(f'Dashboard data was not updated ({category}).')
+        if result['state'] == 'ok':
+            result['state'] = 'warn'
+            result['heading'] = 'Running, but the dashboard data was not updated.'
+    return result
+
+
+def _verdict(status: dict) -> dict:
     run = status['last_run']
     dbt = status['dbt']
     sources = status['sources']

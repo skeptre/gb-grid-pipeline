@@ -1,0 +1,128 @@
+/* The dashboard page (dashboard.html). status.css comes first: fonts, the :root colours, the masthead,
+   .note, .key, .readout, table and footer. This file adds only what the charts need. */
+
+:root {
+  --renew: #68821a;   /* other renewables: 3.71:1 on paper */
+  --nuclear: #7d66a8; /* 4.11:1 */
+  --other: #738090;   /* other metered generation: 3.41:1 */
+  --carbon: #9a4a22;  /* carbon intensity: 5.28:1 */
+  --gas: var(--ink);
+  --guide: rgba(28, 43, 61, 0.09); /* hover band */
+}
+.banner { margin: 1.5rem 0 0; padding: 0.15rem 0 0.15rem 1rem; border-left: 4px solid var(--warn); max-width: 62ch; }
+.banner[data-state="fail"] { border-left-color: var(--fault); }
+.banner .label { margin: 0; font: 600 0.8125rem/1.3 var(--head); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.banner h2 { font-size: 1.125rem; font-weight: 600; margin: 0.15rem 0 0; }
+.banner p { margin: 0.25rem 0 0; font-size: 0.9375rem; color: var(--ink-soft); }
+
+.headline { margin: 2.25rem 0 0; }
+.headline h2 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; font-weight: 700; max-width: 24ch; }
+.headline p { margin: 0.75rem 0 0; color: var(--ink-soft); max-width: 62ch; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 1.5rem; }
+.controls .lead { font: 600 1rem var(--head); }
+.range { display: flex; }
+.range label { position: relative; }
+.range input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.range span { display: block; min-width: 5.5rem; min-height: 2.75rem; padding: 0.55rem 0.9rem; text-align: center;
+              border: 1px solid var(--ink); margin-left: -1px; font: 600 1rem/1.5 var(--head); cursor: pointer; }
+.range label:first-child span { margin-left: 0; }
+.range input:checked + span { background: var(--ink); color: var(--paper); }
+.range input:focus-visible + span { outline: 2px solid var(--wind); outline-offset: 3px; }
+.range input:not(:checked):hover + span { background: var(--empty); }
+
+.gapkey { margin-top: 0.9rem; flex-wrap: wrap; }
+.gapkey span::before { display: none; }
+.gapkey svg { width: 1.1rem; height: 0.9rem; vertical-align: -0.12rem; margin-right: 0.4rem; overflow: visible; }
+
+.key span.k-renew::before { background: var(--renew); }
+.key span.k-nuclear::before { background: var(--nuclear); }
+.key span.k-gas::before { background: var(--gas); }
+.key span.k-other2::before { background: var(--other); }
+.key span.k-carbon::before { background: var(--carbon); }
+.key span.k-demand::before { height: 0; border-top: 2px solid var(--ink); width: 1rem; vertical-align: 0.25rem; }
+.key { flex-wrap: wrap; row-gap: 0.25rem; }
+
+.chart { margin: 1rem 0 0; }
+.plot { position: relative; touch-action: pan-y; }
+.plot:focus-visible { outline: 2px solid var(--wind); outline-offset: 4px; }
+.plot svg { display: block; }
+.panel-label { margin: 1.25rem 0 0.1rem; font: 500 0.875rem var(--body); color: var(--ink-soft); }
+.panel-label:first-child { margin-top: 0; }
+svg .tick { font: 400 0.8125rem var(--body); fill: var(--ink-soft); }
+svg .tick.end { text-anchor: end; }
+svg .tick.mid { text-anchor: middle; }
+svg .tick.strong { fill: var(--ink); font-weight: 500; }
+svg .grid { stroke: var(--rule); stroke-width: 1; shape-rendering: crispEdges; }
+svg .base { stroke: var(--ink); stroke-width: 2; shape-rendering: crispEdges; }
+svg .limit { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .guide { fill: var(--guide); pointer-events: none; }
+svg .gap-band { fill: var(--empty); opacity: 0.55; }
+svg .gap-stub { fill: none; stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 3 2; }
+svg .today-edge { fill: none; stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 2; }
+svg .mark-incomplete { fill: var(--ink-soft); }
+svg .demand { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+svg .demand-case { fill: none; stroke: var(--paper); stroke-width: 4.5; stroke-linejoin: round; }
+svg .demand-dot { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
+svg .c-wind { fill: var(--wind); }
+svg .c-renew { fill: var(--renew); }
+svg .c-nuclear { fill: var(--nuclear); }
+svg .c-gas { fill: var(--gas); }
+svg .c-other { fill: var(--other); }
+svg .c-carbon { fill: var(--carbon); }
+svg .c-ink { fill: var(--ink); }
+svg .c-soft { fill: var(--ink-soft); }
+svg .whisker { stroke: var(--ink); stroke-width: 1.5; }
+svg .ref { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 4 3; }
+svg .dot { fill: none; stroke: var(--ink-soft); stroke-width: 1.25; }
+svg .rowlabel { font: 400 0.9375rem var(--body); fill: var(--ink); }
+svg .rowlabel.sel { font-weight: 600; }
+svg .value { font: 500 0.8125rem var(--body); fill: var(--ink); }
+svg .rowsel { fill: var(--guide); pointer-events: none; }
+svg .group-label { font: 600 0.8125rem var(--head); letter-spacing: 0.06em; text-transform: uppercase; fill: var(--ink-soft); }
+.hatch-line { stroke: var(--paper); stroke-width: 1.6; }
+
+
+.gapnote { margin: 0.6rem 0 0; font-size: 0.875rem; color: var(--ink-soft); }
+details.data { margin-top: 0.75rem; }
+details.data summary { cursor: pointer; font-size: 0.9375rem; color: var(--ink-soft); width: fit-content; text-underline-offset: 0.18em; }
+details.data summary:focus-visible { outline: 2px solid var(--wind); outline-offset: 3px; }
+.tablewrap { max-height: 18rem; overflow: auto; margin-top: 0.5rem; border-bottom: 1px solid var(--rule); }
+.tablewrap:focus-visible { outline: 2px solid var(--wind); outline-offset: 2px; }
+.tablewrap table { margin-top: 0; font-size: 0.875rem; }
+.tablewrap th { position: sticky; top: 0; background: var(--paper); }
+.tablewrap td.flag { color: var(--ink-soft); }
+
+.placeholder { border: 1px dashed var(--ink-soft); display: flex; align-items: center; justify-content: center; text-align: center;
+               padding: 1rem; color: var(--ink-soft); font-size: 0.9375rem; }
+
+.foot-changes { margin: 0.9rem 0 0.3rem; font: 600 0.875rem var(--head); letter-spacing: 0.04em; color: var(--ink); }
+footer ul { margin: 0.2rem 0; padding-left: 1.1rem; }
+footer li { margin: 0.15rem 0; }
+
+@media (max-width: 40rem) {
+  .range { width: 100%; }
+  .range label { flex: 1; }
+  .range span { min-width: 0; padding-left: 0.25rem; padding-right: 0.25rem; }
+  .banner { margin-top: 1.25rem; }
+  .headline { margin-top: 1.75rem; }
+}
+@media (forced-colors: active) {
+  svg .gap-band { fill: Canvas; stroke: GrayText; }
+}
+
+/* A box in place of a chart: loading, no data, or being updated. One class per chart sets its height. */
+.ph-mix { min-height: 264px; }
+.ph-wc { min-height: 300px; }
+.ph-region { min-height: 300px; }
+.ph-err { min-height: 240px; }
+.ph-freq { min-height: 170px; }
+@media (max-width: 40rem) {
+  .ph-mix { min-height: 200px; }
+  .ph-wc { min-height: 246px; }
+  .ph-freq { min-height: 150px; }
+}
+
+svg .rowlabel, svg .value { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+svg .pt { stroke: var(--paper); stroke-width: 1.5; }
+[hidden] { display: none !important; }

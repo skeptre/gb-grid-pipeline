@@ -7,6 +7,7 @@
     gridpipe wait-db                      wait until the database accepts connections
     gridpipe record-dbt-results FILE      keep dbt test and model results (run_results.json)
     gridpipe status --out DIR             write the status page (status.json + index.html)
+                                          and the dashboard data (DIR/data/*.json)
     gridpipe setup-pipeline-login         the pipeline's own database login (run as the admin)
     gridpipe set-github-login --to pipeline|admin   put that login into GitHub (run by the owner)
 
@@ -20,7 +21,7 @@ import logging
 import os
 import signal
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from gridpipe import db
@@ -73,6 +74,44 @@ def configure_logging(verbose: bool) -> None:
     # The Azure SDK logs every request URL at INFO. That would put the storage
     # account name in the public CI log, also with -v.
     logging.getLogger('azure').setLevel(logging.WARNING)
+
+
+def _write_status(conn, out: Path) -> int:
+    """The status page, and the dashboard data next to it. Always exit 0 when the page is written.
+
+    The export can fail without hurting the page. A failure is logged (with its traceback),
+    its category goes into status.json and meta.json, and the headline says
+    "Dashboard data was not updated (<category>)", so it cannot go unseen.
+    """
+    from gridpipe import export, status  # here, so `gridpipe --help` works without a database
+
+    page = status.build_status(conn)
+    now = datetime.now(UTC)
+    data_dir = out / 'data'
+    failed = None
+    try:
+        files = export.build_export(conn, now)
+        export.write_files(data_dir, files)
+    except Exception as exc:  # not BaseException: Ctrl-C and SIGTERM still stop the job
+        failed = export.category(exc)
+        logging.getLogger(__name__).exception('dashboard export failed (%s)', failed)
+        print(f'::warning::Dashboard data was not updated ({failed}). '
+              'The status page was still written.')
+        page['dashboard_export'] = {'ok': False, 'category': failed}
+        page['verdict'] = status.verdict(page)
+        export.remove_files(data_dir)
+    status.write_site(out, page)
+    if failed:
+        try:
+            export.write_files(data_dir, export.error_files(failed, now))
+        except Exception:
+            logging.getLogger(__name__).exception('could not write the export error file')
+    else:
+        print(f'dashboard data written ({len(files)} files)')
+    run = page['last_run'] or {}
+    print(f"status page written to {out} (last run: {run.get('status', 'none')})")
+    print(status.format_database(page['database']))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -202,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _run_database_command(args, settings) -> int:
     # Imported here so `gridpipe --help` works without a database.
-    from gridpipe import dbt_results, ingest, status
+    from gridpipe import dbt_results, ingest
 
     with db.connect() as conn:
         db.check_pipeline_login(conn)  # before the switch this does nothing
@@ -215,12 +254,7 @@ def _run_database_command(args, settings) -> int:
             print(f'stored {stored} results')
             return 0
         if args.command == 'status':
-            page = status.build_status(conn)
-            status.write_site(args.out, page)
-            run = page['last_run'] or {}
-            print(f"status page written to {args.out} (last run: {run.get('status', 'none')})")
-            print(status.format_database(page['database']))
-            return 0
+            return _write_status(conn, args.out)
         if args.command == 'run':
             result = ingest.run(
                 settings,

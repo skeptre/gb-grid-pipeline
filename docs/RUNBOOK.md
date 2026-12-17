@@ -402,7 +402,11 @@ that matches wins). Where to look:
 | Data loaded, but the data models were not rebuilt after the last run. | See below |
 | Running, but some data is late. | [Stale data](#stale-data-check-data-freshness-is-red) (amber is a warning only) |
 | Running, with N data test warnings. | [Data test failed](#data-test-failed-build-and-test-the-models-is-red) (warnings do not fail the run) |
+| Running, but the dashboard data was not updated. | [Dashboard data was not updated](#the-status-page-says-dashboard-data-was-not-updated) |
 | Running normally. The data is up to date. | Nothing |
+
+The line "Dashboard data was not updated (category)" can also appear under any
+other headline. It is added at the end and never hides a worse state.
 
 **"The data models were not rebuilt after the last run"** means the newest dbt
 results are older than the newest run. After a normal hourly run it should
@@ -443,6 +447,49 @@ next run starts fresh. In GitHub Actions a cancel reaches Python only when the
 step runs `exec uv run gridpipe ...`; the workflow does that for "Load new
 data" and "Backfill past days". A job that is killed hard (a runner crash) can
 still leave a `running` row.
+
+## The status page says "Dashboard data was not updated"
+
+The run and the status page are fine, but the files in `site/data/` could not be
+built or written. Each deploy replaces the whole site, so until a run succeeds the
+site has no data files, only `data/meta.json` with `export_error` set.
+The line under the headline names a category. The log of the "Build the status page"
+step has the details: the `::warning::` annotation, and `dashboard export failed`
+with the traceback.
+
+| Category | Meaning | What to do |
+| --- | --- | --- |
+| `timeout` | A query took more than 60 s | Check the database size line in the same log. Usually it clears on the next run. If it repeats, run `EXPLAIN (ANALYZE, BUFFERS)` on the query in `src/gridpipe/export.py` (`QUERIES`) |
+| `database` | The database refused or lost a query, or a gold column is missing or renamed | If a gold model changed, update `export.py` in the same change. Otherwise see [Database unreachable](#database-unreachable) |
+| `io` | The files could not be written to the runner's disk | Rare. Re-run the workflow |
+| `other` | A bug (for example a value with no JSON form) | The traceback in the log. Fix `export.py`; the status page needs no change |
+
+A table that does not exist yet is not an error: its file is empty and
+`meta.json` lists it with `missing: true` (for example before the first
+`dbt build` after a fresh database).
+
+The next hourly run tries again, so nothing needs undoing. To try now: run the
+Pipeline workflow by hand, or locally
+`uv run gridpipe --env-file .env.pipeline status --out /tmp/site` (read only).
+
+## The dashboard page shows a message instead of charts
+
+`dashboard.html` reads `status.json` and `data/*.json` from the same site. What it says:
+
+| The page says | Meaning | What to do |
+| --- | --- | --- |
+| "Dashboard data could not be updated." | `meta.json` has `export_error`. The charts are gone until the next good run (no older copy is kept) | See [Dashboard data was not updated](#the-status-page-says-dashboard-data-was-not-updated) |
+| "Dashboard data could not be loaded." | `data/meta.json` did not load (the page names the HTTP status, or says it could not be fetched) | Reload. If it repeats, check that the site was deployed and `data/meta.json` exists on it |
+| "Dashboard data could not be loaded." and "in a format this page does not know" | `schema_version` of `meta.json` is not the one the page knows: the browser has an older `dashboard.js` than the data (Pages caches up to about 10 minutes) | Reload in a few minutes. If it stays, the page and the export were changed apart |
+| "Data is being updated. Reload in a minute." on one chart | That file's `generated_at` differs from `meta.json` after one retry: Pages served two deploys | Wait a minute and reload. Pages can lag about 10 minutes |
+| "No data to show yet." | Every data file is empty | The first `dbt build` has not run, or the database was reset. See the pipeline status page |
+| "No update for N hours." banner | `meta.generated_at` is over 2 hours old; the charts show the last data they received | See the next section |
+
+A repeating export failure does not fail the run and opens no issue (known limit, see the
+README). Look at the headline of the status page, or at the `::warning::` line of "Build the
+status page".
+
+The range buttons only change the address (`#d=7`, `#d=30`, `#d=90`); nothing is stored.
 
 ## The status page says "No update for N hours"
 
