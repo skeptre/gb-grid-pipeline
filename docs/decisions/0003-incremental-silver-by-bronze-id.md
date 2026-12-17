@@ -21,7 +21,9 @@ concurrency group allows one run at a time, so that cannot happen.
 Gold models re-aggregate a short look-back (7 days; frequency 1 day;
 carbon 5 days) instead of tracking changed dates. That is simpler and
 covers the revision window. After a backfill of older dates, the workflow
-rebuilds gold with `--full-refresh`.
+rebuilds gold with `--full-refresh`. The look-back compares UK dates, not
+timestamps, so a UK day is never cut in two (in summer, UK midnight is
+23:00 UTC the evening before).
 
 ## Consequences
 

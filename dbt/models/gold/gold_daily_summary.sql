@@ -7,6 +7,8 @@
 
 -- One row per UK settlement day: is the day complete, how much was
 -- generated, how windy, peak demand, GB carbon intensity, frequency events.
+-- A day is complete when every half hour is there, reports as many fuel
+-- types as the day (or the day before) had at most, and has demand above 0.
 with halfhours as (
     select *
     from {{ ref('gold_generation_halfhourly') }}
@@ -15,17 +17,40 @@ with halfhours as (
     {% endif %}
 ),
 
+-- The most fuel types in one half hour of each day. On incremental runs it
+-- starts one day before the look-back, so the first day has a day before.
+day_fuels as (
+    select settlement_date, max(fuel_types_reported) as most_fuel_types
+    from {{ ref('gold_generation_halfhourly') }}
+    {% if is_incremental() %}
+    where settlement_date >= (select max(settlement_date) from {{ this }}) - {{ var('gold_lookback_days') }} - 1
+    {% endif %}
+    group by settlement_date
+),
+
+expected_fuels as (
+    select
+        t.settlement_date,
+        greatest(t.most_fuel_types, coalesce(y.most_fuel_types, 0)) as fuel_types_expected
+    from day_fuels as t
+    left join day_fuels as y on y.settlement_date = t.settlement_date - 1
+),
+
 generation as (
     select
-        settlement_date,
+        h.settlement_date,
         count(*) as periods_present,
-        round(sum(total_generation_mw) * 0.5) as generated_mwh,
-        round(100.0 * sum(wind_mw) / nullif(sum(total_generation_mw), 0), 1) as wind_share_pct,
-        round(100.0 * sum(renewable_mw) / nullif(sum(total_generation_mw), 0), 1) as renewable_share_pct,
-        max(demand_mw) as peak_demand_mw,
-        min(demand_mw) as min_demand_mw
-    from halfhours
-    group by settlement_date
+        count(*) filter (
+            where h.fuel_types_reported >= e.fuel_types_expected and h.demand_mw > 0
+        ) as periods_complete,
+        round(sum(h.total_generation_mw) * 0.5) as generated_mwh,
+        round(100.0 * sum(h.wind_mw) / nullif(sum(h.total_generation_mw), 0), 1) as wind_share_pct,
+        round(100.0 * sum(h.renewable_mw) / nullif(sum(h.total_generation_mw), 0), 1) as renewable_share_pct,
+        max(h.demand_mw) as peak_demand_mw,
+        min(h.demand_mw) as min_demand_mw
+    from halfhours as h
+    join expected_fuels as e on e.settlement_date = h.settlement_date
+    group by h.settlement_date
 ),
 
 carbon as (
@@ -50,7 +75,7 @@ select
     g.settlement_date,
     g.periods_present,
     d.expected_periods as periods_expected,
-    g.periods_present = d.expected_periods as is_complete,
+    g.periods_complete = d.expected_periods as is_complete,
     g.generated_mwh,
     g.wind_share_pct,
     g.renewable_share_pct,

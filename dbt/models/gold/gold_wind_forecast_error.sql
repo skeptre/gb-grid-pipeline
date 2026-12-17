@@ -34,7 +34,7 @@ paired as (
         and a.half_hours = 2  -- only complete hours
     where f.horizon_hours >= 0  -- forecasts made before the hour began
     {% if is_incremental() %}
-    and f.start_time >= (select max(forecast_for_date) from {{ this }}) - {{ var('gold_lookback_days') }}
+    and {{ uk_date('f.start_time') }} >= (select max(forecast_for_date) from {{ this }}) - {{ var('gold_lookback_days') }}
     {% endif %}
 )
 

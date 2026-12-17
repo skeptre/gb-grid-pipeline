@@ -68,7 +68,13 @@ response. Download one response, compare it with the recorded sample in
 ## Data test failed ("Build and test the models" is red)
 
 **You see:** `FAIL` lines for one or more tests in the dbt log. The status
-page lists the tests that did not pass.
+page lists the tests that did not pass. `WARN` lines do not fail the run;
+they show on the status page. Only three warnings also set
+`is_complete = false` for that day in `gold_daily_summary`: a missing half
+hour, a half hour with too few fuel types, and demand that is 0 or missing.
+Other warnings (frequency limits, a new fuel type) do not.
+A source with no rows at all on a finished day is not a gap for the big-gap
+check: `assert_no_missing_recent_days` catches it and fails the run.
 
 **It means:** the data broke a rule. Every failing test saves its rows in
 schema `dq_failures`, one table per test, named after the test:
@@ -79,7 +85,10 @@ SELECT * FROM dq_failures.assert_expected_periods_per_day;
 
 | Test | Meaning | Fix |
 | --- | --- | --- |
-| `assert_expected_periods_per_day` | A day has missing (or extra) half hours | Backfill that date. If the API itself is missing them, wait a day; Elexon fills gaps late |
+| `assert_expected_periods_per_day` (warning) | A day has missing (or extra) half hours. The day shows `is_complete = false` | Backfill that date. If Elexon never publishes the half hour, there is nothing to do: the warning ends after 8 days |
+| `assert_no_large_gap_per_day` | One source is missing more than 4 half hours (`max_missing_periods_per_day`) on one of the last 2 finished UK days | Look at quarantine first (below), then backfill that date. Only the last 2 finished UK days are checked, so a gap Elexon never fills fails runs for at most 2 days. After that it is the warning above and `is_complete` stays false |
+| `assert_fuel_coverage_per_period` (warning) | A half hour has fewer fuel types than that UK day or the day before had at most | Look at quarantine for that fuel type, then backfill that date. A fuel type missing two days in a row is flagged on the first day only |
+| `assert_demand_present_per_period` (warning) | Demand is 0 or missing in a half hour of a finished day | Wait: the newest values are often filled in later. If it stays, backfill that date |
 | `assert_no_missing_recent_days` | A whole recent day has no data | Backfill that date |
 | `non_negative_...` | A generator reported negative MW | Check whether a new fuel type should be a flow (`is_flow`) in `dbt/seeds/fuel_types.csv` |
 | `relationships_..._fuel_types` (warning) | Elexon added a fuel type | Add it to `dbt/seeds/fuel_types.csv` |
