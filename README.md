@@ -48,7 +48,7 @@ Every hour the pipeline looks again at recent data, so it catches late
 revisions: 7 days for generation and demand, 24 hours for wind forecasts,
 2 hours for carbon forecasts, 1 hour for frequency. Carbon counts back from
 the time of the last run; the other sources count back from the newest data
-already loaded, not from the clock, so a late feed leaves no gap.
+already loaded, not from the clock, so a feed that is late by up to 14 days leaves no gap.
 Unchanged rows are skipped, so this is cheap.
 
 ### One run
@@ -181,7 +181,7 @@ From the recorded real API responses used in the tests (9 Dec 2026 and the two 2
 | Wind share of metered generation, 9 Dec 2026 | 37.1% |
 | Peak national demand, 9 Dec 2026 | 40,463 MW (half hour 36, 17:30) |
 | Fuel types that go negative (flows out of GB) | 11: every interconnector plus pumped storage |
-| Tests | 523 pytest tests, plus 2 that need pwsh; dbt: 40 data tests + 4 unit tests |
+| Tests | 527 pytest tests, plus 2 that need pwsh; dbt: 40 data tests + 4 unit tests |
 
 From live runs: *pending the first week in Azure* (rows per day, run time,
 revisions caught, test pass rate). These come from the status page's
@@ -229,9 +229,13 @@ once, plus a backfill.
 until step 3). First look at it on your computer:
 
 ```bash
-uv run gridpipe --env-file .env.pipeline status --out site
+uv run gridpipe --env-file .env.pipeline status --out site     # after the switch
+uv run gridpipe --env-file .env.azure status --out site        # before the switch (`status` only reads)
 python -m http.server -d site          # then open http://localhost:8000
 ```
+
+Before the switch `.env.pipeline` does not exist yet, so use `.env.azure`. After
+it, use `.env.pipeline`.
 
 In the browser's developer tools, the Network tab must show only requests to
 `localhost` (no fonts from other sites), and the Console must show no
@@ -276,6 +280,17 @@ PGDATABASE=gridpipe_test scripts/dbt_ci.sh     # all samples, then dbt build
 docker build -t gb-grid-pipeline .
 docker run --rm --env-file .env.pipeline -e GRIDPIPE_STORE=local -v "$PWD/data:/app/data" gb-grid-pipeline run
 ```
+
+This command writes to the production database with the pipeline login
+(`.env.pipeline`; never `.env.azure`, which the guard refuses after the switch).
+For a test, point `--env-file` at a local database instead. The hourly workflow runs
+one job at a time, and a container run does not follow that rule, so it can write production data
+at the same time as the workflow. `--trigger manual` only marks the run as
+manual in the run history. It does not stop two runs at once: `run` takes
+no lock. If you must, run it only when the Actions tab shows no run in
+progress, and not near the hourly start. The hourly run starts at minute 17 (minute 23 once PR #11 is merged), and also at minute 53 if the Cloudflare fallback in PR #16 is deployed. A run can take several minutes. A container run with
+`GRIDPIPE_STORE=local` against Azure also keeps no raw copy in Blob
+storage, so those rows could not be replayed from raw files.
 
 A container cannot use your `az login`, so it cannot reach Azure Blob Storage.
 `GRIDPIPE_STORE=local` keeps the raw files in `./data` instead. On Linux the

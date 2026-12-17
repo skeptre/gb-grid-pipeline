@@ -9,7 +9,7 @@
 --   1. Make sure no pipeline run is in progress (or disable the Pipeline workflow).
 --   2. Check you are on the right database:
 --          select current_database(), inet_server_addr();
---   3. Run this script with the database settings from .env.azure:
+--   3. Run this script with the database settings from .env.pipeline (the pipeline login):
 --          psql -f scripts/undo_v004.sql
 --      No psql flags are needed. The whole script is ONE statement (one DO
 --      block), so it either completes or changes nothing. Add
