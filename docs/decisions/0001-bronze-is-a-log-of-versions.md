@@ -1,5 +1,7 @@
 # 0001. Bronze is a log of versions
 
+> **Updated by [0007](0007-versions-ordered-by-fetch-time.md).** The unique rule is now `(key, fetched_at, record_hash)`, a row is stored when its values differ from the version current at that fetch time, and silver keeps the version fetched last, not the highest `id`.
+
 **Status:** accepted, 13 Dec 2026
 
 ## Context

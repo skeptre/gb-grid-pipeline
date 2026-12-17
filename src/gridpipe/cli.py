@@ -3,7 +3,7 @@
     gridpipe migrate                      apply database migrations
     gridpipe run                          one normal (hourly) run
     gridpipe backfill --start D --end D   load whole past days
-    gridpipe replay --source S FILE...    load saved raw responses again
+    gridpipe replay --source S PATH...    load saved raw responses again (files or folders)
     gridpipe wait-db                      wait until the database accepts connections
     gridpipe record-dbt-results FILE      keep dbt test results (run_results.json)
     gridpipe status --out DIR             write the status page (status.json + index.html)
@@ -66,7 +66,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     replay = commands.add_parser('replay', help='load saved raw responses again')
     replay.add_argument('--source', required=True, choices=sorted(parse_sources('all')))
-    replay.add_argument('files', nargs='+', type=Path)
+    replay.add_argument(
+        '--fetched-at',
+        type=parse_utc,
+        help='fetch time of ONE file whose path does not show it, e.g. 2026-12-09T01:17:05Z',
+    )
+    replay.add_argument(
+        'paths', nargs='+', type=Path, help='raw files (.json, .json.gz) or folders of them'
+    )
 
     wait = commands.add_parser('wait-db', help='wait until the database accepts connections')
     wait.add_argument('--timeout', type=float, default=300)
@@ -126,7 +133,13 @@ def main(argv: list[str] | None = None) -> int:
                 settings, args.start, args.end, sources=args.sources, conn=conn
             )
         else:  # replay
-            result = ingest.replay(settings, args.source, args.files, conn=conn)
+            try:
+                result = ingest.replay(
+                    settings, args.source, args.paths, conn=conn, fetched_at=args.fetched_at
+                )
+            except ValueError as exc:  # refused before any run was recorded
+                print(f'error: {exc}', file=sys.stderr)
+                return 2
     _print_result(result)
     return 0 if result.status == 'success' else 1
 

@@ -8,6 +8,8 @@ from gridpipe.status import build_status, write_site
 from tests.conftest import FIXTURES
 
 NOW = datetime(2026, 12, 9, 19, 5, tzinfo=UTC)
+T1 = datetime(2026, 12, 9, 18, 0, tzinfo=UTC)
+T2 = datetime(2026, 12, 9, 18, 30, tzinfo=UTC)
 
 
 def run_results(tmp_path, invocation='inv-1', statuses=('pass', 'pass', 'fail')):
@@ -40,7 +42,9 @@ def test_record_dbt_results_keeps_tests_only_and_once(db_conn, tmp_path):
 
 def test_build_status_shape_and_counts(db_conn, tmp_path, monkeypatch):
     settings = Settings(data_dir=tmp_path)
-    replay(settings, 'fuelhh', [FIXTURES / 'fuelhh_2026-12-09.json'], conn=db_conn)
+    replay(
+        settings, 'fuelhh', [FIXTURES / 'fuelhh_2026-12-09.json'], conn=db_conn, fetched_at=T1
+    )
     db_conn.execute(
         'INSERT INTO ops.pipeline_runs '
         '(trigger, status, finished_at, rows_inserted, error_message) '
@@ -81,7 +85,8 @@ def test_revisions_are_counted(db_conn, tmp_path):
     payload['data'][1]['generation'] += 10
     revised = tmp_path / 'revised.json'
     revised.write_text(json.dumps(payload))
-    replay(settings, 'fuelhh', [original, revised], conn=db_conn)
+    replay(settings, 'fuelhh', [original], conn=db_conn, fetched_at=T1)
+    replay(settings, 'fuelhh', [revised], conn=db_conn, fetched_at=T2)
 
     fuel = next(s for s in build_status(db_conn, now=NOW)['sources'] if s['name'] == 'fuelhh')
     assert fuel['revised_7d'] == 2

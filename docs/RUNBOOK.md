@@ -121,10 +121,179 @@ FROM ops.quarantine GROUP BY reason ORDER BY count(*) DESC;
 | `bad_type:<name>` | A field has a new type (for example text instead of a number) |
 | `period_out_of_range` / `period_time_mismatch` | Settlement period does not fit the UK clock rules for that date |
 | `implausible_value:frequency_hz` | Frequency outside 45-55 Hz, which a working grid never shows |
+| `duplicate_key` | One response held the same key twice with different values. Every copy is set aside and the key keeps its previous version. Look at the raw response to see which value is right |
 
 Fix the parser, then load the saved raw responses again. Nothing was lost:
 every response is kept in Blob Storage under `raw/<source>/<yyyy>/<mm>/<dd>/`.
-Download the files and run `gridpipe replay --source <source> FILE...`.
+
+**Replay.** The file name shows when the response was fetched
+(`hhmmss_<start>_<end>.json.gz`), and `gridpipe replay` reads that time from
+the path. So download with the folders kept, and give the folder:
+
+```powershell
+az storage blob download-batch --account-name <acct> --auth-mode login --source raw --destination .\raw-copy --pattern "fuelhh/2026/12/09/*"
+uv run gridpipe --env-file .env.azure replay --source fuelhh .\raw-copy\fuelhh\2026\12\09
+```
+
+- A folder is searched for `*.json` and `*.json.gz`.
+- A file whose path does not show the time (for example a sample copied out
+  of its folder) is refused. For **one** such file, give the time yourself:
+  `replay --source fuelhh --fetched-at 2026-12-09T01:17:05Z FILE`.
+  `--fetched-at` is refused with more than one file, or with a path that
+  already shows the time.
+- Replay when no pipeline run is in progress (check the Actions tab).
+- Files are loaded in fetch-time order, across everything you list. A
+  replay is refused (nothing is written) for a symbolic link, a missing file,
+  a path inside the folder of another source (for example a `demand` file
+  with `--source fuelhh`), or a fetch time more than 5 minutes in the future.
+- **After any replay, run a backfill of the UK days the replayed data
+  covers** (Actions → Pipeline → Run workflow, `backfill_start` and
+  `backfill_end`). A replay can bring back an older value in one case: the
+  API returned A, then B, then A again, but the load of B failed or was
+  quarantined, so only its raw file exists. The second A stored nothing (it
+  was unchanged). Replaying the B file now makes B the newest value. Any next
+  fetch of that key puts it right; a key that is no longer inside the
+  look-back needs the backfill. The look-back is 24 hours (7 days in the
+  02:00 UTC run) for generation and demand; wind forecasts 24 hours;
+  frequency 1 hour; carbon 2 hours. For
+  carbon forecasts the data covers up to 4 days after the fetch day. For wind
+  forecasts (WINDFOR) the days follow `publish_time`, because that is what is
+  requested.
+- Two smaller limits: A, B, A inside the same second stores the third value
+  once only (the three have the same fetch time), and files replayed one per
+  call, out of time order, can leave an older value newest. Give the files in
+  one call (or one folder) and they are sorted for you.
+
+## Before and after merging the fetch-time change (PR 1b)
+
+This change adds a column to every bronze row (migration V004). It is the one
+change here that cannot simply be reverted, and its cost grows with the data.
+
+**When.** Merge it within about 4 weeks of the hourly schedule starting. V004
+rewrites every bronze row once, with a lock on all five bronze tables, and
+needs about twice the disk until a VACUUM. Locally that is under a second
+now, about 14 seconds after a month of data and about 5 minutes after a year.
+On the small Azure server it can pass the 30-minute job timeout somewhere
+between 3 and 8 months. So above 1,500,000 bronze rows the migration refuses to
+run on its own (see "A large bronze" below).
+
+**Settings in your shell without the password on a command line.** In
+PowerShell, from the repository folder, read the file into the session:
+
+```powershell
+Get-Content .env.azure | Where-Object { $_ -match '^\s*[^#\s][^=]*=' } | ForEach-Object {
+    $name, $value = $_ -split '=', 2
+    Set-Item -Path "Env:$($name.Trim())" -Value $value.Trim()
+}
+```
+
+`psql` and `gridpipe` then read `PGHOST`, `PGUSER`, `PGPASSWORD` and the rest
+from the session. Close the window afterwards. Do not type the password into
+a command.
+
+### Before merging (read-only)
+
+```sql
+-- 4. Bronze size (V004 rewrites every row once)
+SELECT relname, n_live_tup FROM pg_stat_user_tables WHERE schemaname = 'bronze' ORDER BY relname;
+
+-- 5. Replays that inserted rows, and whether their path shows the fetch time
+SELECT b.batch_id, b.source, b.raw_key, b.created_at, b.rows_inserted,
+       b.raw_key ~ '\d{4}[/\\]\d{2}[/\\]\d{2}[/\\]\d{6}_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(\.gz)?$'
+         AS path_shows_fetch_time
+FROM ops.ingest_batches AS b JOIN ops.pipeline_runs AS r USING (run_id)
+WHERE r.trigger = 'replay' AND b.rows_inserted > 0
+ORDER BY b.created_at;
+
+-- 6. UK days covered by replays whose path does not show the fetch time.
+--    These are the days to backfill. WINDFOR is requested by publish time, so
+--    its days follow publish_time. Carbon can reach up to 4 days past the fetch day.
+WITH flat AS (
+  SELECT b.batch_id FROM ops.ingest_batches AS b JOIN ops.pipeline_runs AS r USING (run_id)
+  WHERE r.trigger = 'replay' AND b.rows_inserted > 0
+    AND b.raw_key !~ '\d{4}[/\\]\d{2}[/\\]\d{2}[/\\]\d{6}_\d{8}T\d{4}Z_\d{8}T\d{4}Z\.json(\.gz)?$'
+)
+SELECT 'fuelhh' AS source, min(settlement_date) AS first_day, max(settlement_date) AS last_day
+FROM bronze.elexon_fuelhh WHERE batch_id IN (SELECT batch_id FROM flat)
+UNION ALL SELECT 'demand', min(settlement_date), max(settlement_date)
+FROM bronze.elexon_demand WHERE batch_id IN (SELECT batch_id FROM flat)
+UNION ALL SELECT 'windfor', min((publish_time AT TIME ZONE 'Europe/London')::date),
+                            max((publish_time AT TIME ZONE 'Europe/London')::date)
+FROM bronze.elexon_windfor WHERE batch_id IN (SELECT batch_id FROM flat)
+UNION ALL SELECT 'freq', min((measurement_time AT TIME ZONE 'Europe/London')::date),
+                         max((measurement_time AT TIME ZONE 'Europe/London')::date)
+FROM bronze.elexon_freq WHERE batch_id IN (SELECT batch_id FROM flat)
+UNION ALL SELECT 'carbon_regional', min((period_start AT TIME ZONE 'Europe/London')::date),
+                                    max((period_start AT TIME ZONE 'Europe/London')::date)
+FROM bronze.carbon_regional WHERE batch_id IN (SELECT batch_id FROM flat);
+```
+
+**Write down the merge time (UTC).** Azure point-in-time restore is the last
+resort for undoing the change, and the server keeps 7 days of history.
+
+### A large bronze
+
+If query 4 adds up to more than 1,500,000 rows, V004 stops with
+`bronze is large; disable the Pipeline workflow and run the migration from
+your computer`. Do exactly that: disable the workflow (Actions → Pipeline →
+Disable), make sure no run is in progress, load your settings as above, and:
+
+```powershell
+$env:PGOPTIONS = '-c gridpipe.v004_confirm=yes'
+uv run gridpipe --env-file .env.azure migrate
+Remove-Item Env:PGOPTIONS
+```
+
+Then enable the workflow again. Expect about twice the disk use afterwards;
+`VACUUM FULL` on the five bronze tables gives it back if the disk gets tight
+(it locks them while it runs, so do it with the workflow disabled).
+
+### After merging (each step needs the owner's yes)
+
+Not while a pipeline run is in progress: check the Actions tab first.
+
+- **(a) Only if query 5 returned rows.**
+  1. If any row has `path_shows_fetch_time = true`, run once from your
+     computer: `uv run dbt build --full-refresh --select path:models/silver+`.
+     That rebuilds silver and gold.
+  2. If any row has `false`, run the Pipeline workflow by hand with
+     `backfill_start` and `backfill_end` set to the days from query 6. Those
+     replays got their load time as `fetched_at`, so only a fresh fetch
+     replaces them.
+- **(b) Recommended.** One manual run of the Pipeline workflow with
+  `backfill_start` = `SELECT min(settlement_date) FROM bronze.elexon_fuelhh`.
+  It fetches every day again, adds only values that changed, and rebuilds gold
+  in full.
+
+## Undo the fetch-time change
+
+Only if the change that added `fetched_at` (migration V004) has to be rolled
+back. A code revert alone is not enough: the old code does not write
+`fetched_at`, which cannot be empty, so every load would fail. In this order:
+
+1. Make sure no pipeline run is in progress, or disable the workflow
+   (Actions → Pipeline → Disable).
+2. Load the settings from `.env.azure` (see above) and check where you are
+   connected. It must be the Azure server, not a local database:
+   `psql -c "select current_database(), inet_server_addr()"`.
+3. `psql -v ON_ERROR_STOP=1 -f scripts/undo_v004.sql`. The script is one
+   statement, so it completes or changes nothing. It refuses (exit code 3)
+   unless V004 is the newest migration. **If the output has an `ERROR` line,
+   nothing was changed.** The script also puts the rows right for the old
+   code, which reads "newest" as "highest id":
+   - For each key it first sets aside the rows whose id is above the row
+     fetched last (an old file replayed late has a high id).
+   - Then, where the same value is stored more than once (A, B, A), it keeps
+     the row with the highest id.
+   - Everything set aside is copied to `ops.undo_v004_removed`.
+4. Merge the revert of the code change.
+5. Enable the workflow again.
+6. No backfill is needed to repair the order: after the undo, the highest id
+   is the value fetched last. (Do not rely on a backfill for this: the old
+   code cannot store a value that is already stored under a lower id.)
+7. Last resort: Azure point-in-time restore to before the merge (kept for 7
+   days). It creates a new server, so `PGHOST` changes. Data after that point
+   comes back with a backfill; the raw responses are also in Blob Storage.
 
 ## The status page says "No update for N hours"
 

@@ -4,7 +4,9 @@ sources:
   - name: bronze
     description: >
       Raw API rows, loaded by `gridpipe`. Each table is a log of versions:
-      a revised figure is a new row. `ingested_at` is when a version arrived.
+      a revised figure is a new row. `fetched_at` is when the API answered
+      (silver keeps the version fetched last); `ingested_at` is when the row
+      was written to the database.
     schema: bronze
     config:
       loaded_at_field: ingested_at

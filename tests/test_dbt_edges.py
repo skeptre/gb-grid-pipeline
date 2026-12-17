@@ -5,7 +5,7 @@ UK day that is still in progress.
 Data in the first group is dated relative to the UK today, and dbt runs with
 its default settings (vars '{}'), like production. Slow: several dbt calls each.
 """
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,6 +18,7 @@ from tests.test_dbt import dbt_run, statuses, summer_payloads
 
 pytest.importorskip('dbt.cli.main')
 
+FETCHED = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 FUELS = ('WIND', 'CCGT', 'NUCLEAR')
 ALL_GOLD = ['+gold_daily_summary', '+gold_carbon_regional_daily', '+gold_wind_forecast_error']
 
@@ -63,7 +64,7 @@ def load(db_conn, **payloads):
     for name, payload in payloads.items():
         source = SOURCES[name]
         load_batch(db_conn, source, run_id, None, f'{name}-edge', 'sha', 200,
-                   source.parse(payload))
+                   source.parse(payload), fetched_at=FETCHED)
 
 
 def summary(db_conn):
