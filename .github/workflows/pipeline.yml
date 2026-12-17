@@ -48,39 +48,45 @@ jobs:
   run:
     if: ${{ vars.AZURE_STORAGE_ACCOUNT != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.backfill_start != '' && 120 || 30 }}
+    timeout-minutes: ${{ inputs.backfill_start != '' && 120 || 45 }}
     permissions:
       id-token: write   # lets the job ask GitHub for the OIDC token Azure trusts
       contents: read
     outputs:
       page_ready: ${{ steps.page.outcome == 'success' }}
 
+    # Secrets are not set here: a job-level secret reaches every step, even
+    # the ones that run third-party actions. Each step below that needs one
+    # sets it itself.
     env:
       PGHOST: ${{ vars.PGHOST }}
       PGUSER: ${{ vars.PGUSER }}
       PGDATABASE: ${{ vars.PGDATABASE }}
-      PGPASSWORD: ${{ secrets.PGPASSWORD }}
       PGSSLMODE: require
+      # Never change uv.lock, and never install the dev tools, on the runner.
+      UV_FROZEN: '1'
+      UV_NO_DEV: '1'
       GRIDPIPE_STORE: azure
       AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
       AZURE_STORAGE_CONTAINER: raw
       GRIDPIPE_SOURCES: ${{ inputs.sources || 'all' }}
-      FIREWALL_RULES_URL: https://management.azure.com/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${{ vars.AZURE_RESOURCE_GROUP }}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${{ vars.AZURE_POSTGRES_SERVER }}/firewallRules
       FIREWALL_API_VERSION: '2024-08-01'
       RULE_NAME: gha-${{ github.run_id }}-${{ github.run_attempt }}
       DBT_PROJECT_DIR: dbt
       DBT_PROFILES_DIR: dbt
       DBT_USE_COLORS: 'false'
-      HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        # Exact tag: setup-uv publishes no floating major tag such as v10.
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          # The same uv as the Dockerfile and the one that wrote uv.lock.
+          version: '0.11.32'
           python-version: '3.11'
           enable-cache: true
 
@@ -88,7 +94,7 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Sign in to Azure (OIDC, no stored secret)
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -97,102 +103,134 @@ jobs:
       # A cancelled run never reaches its clean-up step. Remove any rule an
       # earlier run left open before opening a new one.
       - name: Remove firewall rules left by earlier runs
-        run: |
-          az rest --method get --url "$FIREWALL_RULES_URL?api-version=$FIREWALL_API_VERSION" \
-            --query "value[?starts_with(name, 'gha-')].name" --output tsv |
-          while read -r stale; do
-            [ -n "$stale" ] || continue
-            echo "Removing stale rule $stale"
-            az rest --method delete --url "$FIREWALL_RULES_URL/$stale?api-version=$FIREWALL_API_VERSION"
-          done
+        timeout-minutes: 5
+        env:
+          FIREWALL_RULES_URL: https://management.azure.com/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${{ vars.AZURE_RESOURCE_GROUP }}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${{ vars.AZURE_POSTGRES_SERVER }}/firewallRules
+        run: bash scripts/ci/firewall.sh cleanup
 
       # Runners get a different public IP every run, so a fixed rule cannot
       # work. Open the database firewall for this one IP only.
       - name: Open the database firewall for this runner
-        run: |
-          RUNNER_IP=$(curl -fsS https://api.ipify.org)
-          echo "::add-mask::$RUNNER_IP"
-          az rest --method put \
-            --url "$FIREWALL_RULES_URL/$RULE_NAME?api-version=$FIREWALL_API_VERSION" \
-            --body "{\"properties\":{\"startIpAddress\":\"$RUNNER_IP\",\"endIpAddress\":\"$RUNNER_IP\"}}" \
-            --output none
+        id: open
+        timeout-minutes: 5
+        env:
+          FIREWALL_RULES_URL: https://management.azure.com/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${{ vars.AZURE_RESOURCE_GROUP }}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${{ vars.AZURE_POSTGRES_SERVER }}/firewallRules
+        run: bash scripts/ci/firewall.sh open
 
       - name: Wait for the database
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run gridpipe wait-db --timeout 300
 
       - name: Apply database migrations
         id: migrate
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run gridpipe migrate
 
       - name: Load new data
         if: ${{ inputs.backfill_start == '' }}
         env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
           TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
           FORCE_FAILURE: ${{ inputs.force_failure }}
         run: |
           args=(--trigger "$TRIGGER")
           if [ "$FORCE_FAILURE" = "true" ]; then args+=(--fail-on-purpose); fi
-          uv run gridpipe run "${args[@]}"
+          # exec: the signal a cancelled run sends must reach Python, not stop at the shell.
+          exec uv run gridpipe run "${args[@]}"
 
       # Inputs reach the shell as environment variables, never pasted into
       # the script, so a typed value cannot run as a command.
       - name: Backfill past days
         if: ${{ inputs.backfill_start != '' }}
         env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
           BACKFILL_START: ${{ inputs.backfill_start }}
           BACKFILL_END: ${{ inputs.backfill_end }}
         run: |
           end="${BACKFILL_END:-$(TZ=Europe/London date -d yesterday +%F)}"
-          uv run gridpipe backfill --start "$BACKFILL_START" --end "$end"
+          exec uv run gridpipe backfill --start "$BACKFILL_START" --end "$end"
 
       # Runs even when one source failed to load, so the others still reach
       # silver and gold. The job is still marked failed.
       - name: Build and test the models (dbt)
         id: dbt
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run dbt build
 
       # Keep every test result (pass or fail) for the history on the status page.
       - name: Keep the dbt test results
         if: ${{ !cancelled() && steps.dbt.outcome != 'skipped' && hashFiles('dbt/target/run_results.json') != '' }}
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run gridpipe record-dbt-results dbt/target/run_results.json
 
       # Gold re-aggregates only recent days. A backfill adds old days, so
       # rebuild gold in full afterwards.
       - name: Rebuild gold after a backfill
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' && inputs.backfill_start != '' }}
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run dbt build --full-refresh --select path:models/gold
 
       # Fails the job (and so raises the alert) when a source has had no new
       # rows for 6 hours (12 for wind forecasts).
       - name: Check data freshness
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run dbt source freshness
 
       - name: Build the status page
         id: status
         if: ${{ !cancelled() && steps.migrate.outcome == 'success' }}
+        env:
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
         run: uv run gridpipe status --out site
 
       - name: Upload the status page
         id: page
         if: ${{ !cancelled() && steps.status.outcome == 'success' && vars.STATUS_PAGE_ENABLED == 'true' }}
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
 
       # Optional dead man's switch: an outside service (for example
       # healthchecks.io) emails you when these pings stop, which also covers
-      # the case where GitHub stops running the schedule altogether.
+      # the case where GitHub stops running the schedule altogether. A failed
+      # ping never fails the run. Secrets cannot be used in `if:`, so the
+      # script itself skips the ping when the secret is empty.
       - name: Ping the health check
-        if: ${{ success() && env.HEALTHCHECK_URL != '' }}
-        run: curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL" > /dev/null
-
-      - name: Close the database firewall
-        if: ${{ always() }}
+        if: ${{ success() }}
+        continue-on-error: true
+        env:
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
         run: |
-          az rest --method delete \
-            --url "$FIREWALL_RULES_URL/$RULE_NAME?api-version=$FIREWALL_API_VERSION" || true
+          [ -n "$HEALTHCHECK_URL" ] || exit 0
+          curl -fsS -m 10 --retry 3 "$HEALTHCHECK_URL" > /dev/null
+
+      # A long run can outlast the first sign-in, so sign in again before
+      # closing the firewall.
+      - name: Sign in to Azure again for the clean-up
+        if: ${{ always() && steps.open.outcome != 'skipped' }}
+        timeout-minutes: 3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Waits until Azure no longer lists the rule, and fails the step if it
+      # never goes: an open rule is exposure, so a red run is the right result.
+      - name: Close the database firewall
+        if: ${{ always() && steps.open.outcome != 'skipped' }}
+        timeout-minutes: 15
+        env:
+          FIREWALL_RULES_URL: https://management.azure.com/subscriptions/${{ secrets.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${{ vars.AZURE_RESOURCE_GROUP }}/providers/Microsoft.DBforPostgreSQL/flexibleServers/${{ vars.AZURE_POSTGRES_SERVER }}/firewallRules
+        run: bash scripts/ci/firewall.sh close
 
   publish-status:
     needs: run
@@ -208,11 +246,11 @@ jobs:
     steps:
       - name: Publish to GitHub Pages
         id: deploy
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   alert:
     needs: run
-    if: ${{ !cancelled() && needs.run.result == 'failure' }}
+    if: ${{ always() && needs.run.result != 'success' && needs.run.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -241,6 +279,8 @@ jobs:
               "- Run log: $RUN_URL" \
               "- What to do: $RUNBOOK" \
               '' \
+              'If "Close the database firewall" did not finish, check for leftover gha- firewall rules (RUNBOOK: "Close the database firewall" is red).' \
+              '' \
               'This issue closes by itself after the next successful run.' > body.md
             gh issue create --title "Pipeline failing since $now" \
               --label pipeline-failure --assignee "$OWNER" --body-file body.md
@@ -248,7 +288,7 @@ jobs:
 
   recover:
     needs: run
-    if: ${{ !cancelled() && needs.run.result == 'success' }}
+    if: ${{ !cancelled() && needs.run.result == 'success' && inputs.backfill_start == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

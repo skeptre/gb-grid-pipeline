@@ -6,7 +6,7 @@ Run it again to refresh the samples:
     python scripts/record_samples.py
 
 It uses only the standard library, so it runs anywhere Python 3.11 runs.
-The record-samples workflow runs it on GitHub when this file changes.
+The record-samples workflow runs it on GitHub when started by hand.
 """
 import json
 import sys
