@@ -1,0 +1,99 @@
+import logging
+import signal
+import subprocess
+import sys
+from contextlib import nullcontext
+from datetime import date
+
+import pytest
+
+from gridpipe import cli
+from gridpipe.ingest import RunResult
+
+CHILD = """
+import sys, time
+from gridpipe.cli import install_signal_handlers
+
+install_signal_handlers()
+try:
+    print('ready', flush=True)  # inside the try: a SIGTERM right after it is caught too
+    time.sleep(30)
+except KeyboardInterrupt:
+    sys.exit(3)
+"""
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='needs POSIX signals')
+def test_sigterm_becomes_keyboard_interrupt():
+    child = subprocess.Popen(
+        [sys.executable, '-c', CHILD], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert child.stdout.readline().strip() == 'ready'
+        child.terminate()  # SIGTERM
+        assert child.wait(timeout=10) == 3
+    finally:
+        child.kill()
+        child.stdout.close()
+
+
+def test_azure_request_logs_are_quiet(keep_process_state):
+    # The root logger is at INFO (as basicConfig leaves it), the azure logger inherits it.
+    logging.getLogger().setLevel(logging.INFO)
+    for verbose in (False, True):
+        logging.getLogger('azure').setLevel(logging.NOTSET)
+        cli.configure_logging(verbose)
+        assert logging.getLogger('azure').getEffectiveLevel() >= logging.WARNING
+        http_log = logging.getLogger('azure.core.pipeline.policies.http_logging_policy')
+        assert not http_log.isEnabledFor(logging.INFO)
+
+
+# ------------------------------------------------------------ backfill command
+
+
+def test_backfill_arguments_are_parsed():
+    args = cli.build_parser().parse_args(
+        ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'fuelhh,freq']
+    )
+    assert args.start == date(2026, 12, 1)
+    assert args.end == date(2026, 12, 7)
+    assert args.sources == ('fuelhh', 'freq')
+
+
+def test_main_runs_the_backfill(monkeypatch, capsys, keep_process_state):
+    seen = {}
+
+    def fake_backfill(settings, start, end, *, sources, conn):
+        seen.update(start=start, end=end, sources=sources)
+        return RunResult(run_id=7, status='success')
+
+    old_handler = signal.getsignal(signal.SIGTERM)
+    logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger('azure').setLevel(logging.NOTSET)
+    monkeypatch.setattr('gridpipe.db.connect', lambda: nullcontext(object()))
+    monkeypatch.setattr('gridpipe.ingest.backfill', fake_backfill)
+    code = cli.main(
+        ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'fuelhh,freq']
+    )
+    assert code == 0
+    # main() sets up the signal handler and the quiet Azure logging.
+    handler = signal.getsignal(signal.SIGTERM)
+    assert handler is not old_handler
+    with pytest.raises(KeyboardInterrupt):
+        handler(signal.SIGTERM, None)
+    assert logging.getLogger('azure').getEffectiveLevel() >= logging.WARNING
+    assert seen == {
+        'start': date(2026, 12, 1), 'end': date(2026, 12, 7), 'sources': ('fuelhh', 'freq')
+    }
+    assert 'run 7: SUCCESS' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('arguments', [
+    ['backfill', '--start', 'not-a-date', '--end', '2026-12-07'],
+    ['backfill', '--start', '2026-12-01'],
+    ['backfill', '--start', '2026-12-01', '--end', '2026-12-07', '--sources', 'nonsense'],
+])
+def test_bad_backfill_arguments_exit_with_2(arguments):
+    with pytest.raises(SystemExit) as stopped:
+        cli.build_parser().parse_args(arguments)
+    assert stopped.value.code == 2

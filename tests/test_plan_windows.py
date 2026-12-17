@@ -19,23 +19,38 @@ def test_first_run_goes_back_9_days():
 def test_normal_run_looks_back_from_the_watermark():
     high_water = NOW - timedelta(hours=1)
     windows, _ = plan_windows(SOURCES['fuelhh'], high_water, NOW)
-    assert span(windows) == (high_water - timedelta(hours=24), NOW)
+    assert span(windows) == (high_water - timedelta(days=7), NOW)
     windows, _ = plan_windows(SOURCES['freq'], high_water, NOW)
     assert span(windows) == (high_water - timedelta(hours=1), NOW)
 
 
-def test_the_02_utc_run_uses_the_deep_look_back():
-    at_two = datetime(2026, 12, 13, 2, 17, tzinfo=UTC)
-    high_water = at_two - timedelta(hours=1)
-    windows, _ = plan_windows(SOURCES['fuelhh'], high_water, at_two)
-    assert windows[0].start == high_water - timedelta(days=7)
-    windows, _ = plan_windows(SOURCES['freq'], high_water, at_two)  # no deep look-back
-    assert windows[0].start == high_water - timedelta(hours=1)
+def test_generation_and_demand_look_back_7_days_at_any_hour():
+    for hour in (2, 5):
+        at = datetime(2026, 12, 13, hour, 17, tzinfo=UTC)
+        high_water = at - timedelta(hours=1)
+        for name in ('fuelhh', 'demand'):
+            windows, _ = plan_windows(SOURCES[name], high_water, at)
+            assert windows[0].start == high_water - timedelta(days=7)
+        windows, _ = plan_windows(SOURCES['freq'], high_water, at)  # short look-back stays
+        assert windows[0].start == high_water - timedelta(hours=1)
 
 
 def test_long_outage_is_capped_at_14_days_and_flagged():
     windows, gap = plan_windows(SOURCES['demand'], NOW - timedelta(days=20), NOW)
     assert windows[0].start == NOW - timedelta(days=14)
+    assert gap is True
+
+
+def test_a_7_to_14_day_outage_is_not_a_gap():
+    windows, gap = plan_windows(SOURCES['fuelhh'], NOW - timedelta(days=10), NOW)
+    assert windows[0].start == NOW - timedelta(days=14)  # the look-back is capped, not a gap
+    assert gap is False
+
+
+def test_the_gap_boundary_is_exactly_14_days():
+    windows, gap = plan_windows(SOURCES['freq'], NOW - timedelta(days=14), NOW)
+    assert gap is False
+    windows, gap = plan_windows(SOURCES['freq'], NOW - timedelta(days=14, minutes=1), NOW)
     assert gap is True
 
 

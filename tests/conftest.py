@@ -15,21 +15,30 @@ def fixture_json(name: str):
     return json.loads((FIXTURES / name).read_text(encoding='utf-8'))
 
 
+def _unavailable(reason: str):
+    if os.environ.get('GRIDPIPE_REQUIRE_DB') == '1':
+        pytest.fail(reason, pytrace=False)
+    pytest.skip(reason)
+
+
 def _test_connection():
     """A connection to a database whose name ends with _test, or skip.
 
     The tests drop and recreate every pipeline schema. The _test rule makes
     sure they can never do that to a real database.
+
+    With GRIDPIPE_REQUIRE_DB=1 (set in CI) a missing database fails the test
+    instead of skipping it, so a broken CI setup cannot pass silently.
     """
     name = os.environ.get('PGDATABASE', '')
     if not name.endswith('_test'):
-        pytest.skip('Set PGDATABASE to a database whose name ends with _test')
+        _unavailable('Set PGDATABASE to a database whose name ends with _test')
     import psycopg
 
     try:
         return psycopg.connect(autocommit=True, connect_timeout=5)
     except psycopg.OperationalError as exc:
-        pytest.skip(f'PostgreSQL not reachable ({type(exc).__name__})')
+        _unavailable(f'PostgreSQL not reachable ({type(exc).__name__})')
 
 
 @pytest.fixture
@@ -46,3 +55,18 @@ def db_conn(clean_db):
 
     apply_migrations(clean_db)
     return clean_db
+
+
+@pytest.fixture
+def keep_process_state():
+    """gridpipe.cli.main() sets the SIGTERM handler and log levels for the whole
+    process. Put them back after the test."""
+    import logging
+    import signal
+
+    root, azure = logging.getLogger(), logging.getLogger('azure')
+    saved = (signal.getsignal(signal.SIGTERM), root.level, azure.level)
+    yield
+    signal.signal(signal.SIGTERM, saved[0])
+    root.setLevel(saved[1])
+    azure.setLevel(saved[2])

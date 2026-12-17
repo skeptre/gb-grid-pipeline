@@ -68,12 +68,12 @@ FUELHH = Source(
     value_columns=('generation_mw', 'start_time'),
     extra_columns=('publish_time',),
     max_chunk=timedelta(days=7),
-    lookback=timedelta(hours=24),
-    deep_lookback=timedelta(days=7),
+    lookback=timedelta(days=7),  # late revisions: look again at the last week every run
     horizon=timedelta(0),
     build_request=_fuelhh_request,
     extract_records=elexon_records,
     parse_record=_fuelhh_record,
+    progress_column='start_time',
 )
 
 
@@ -116,12 +116,12 @@ DEMAND = Source(
     ),
     extra_columns=('publish_time',),
     max_chunk=timedelta(days=7),
-    lookback=timedelta(hours=24),
-    deep_lookback=timedelta(days=7),
+    lookback=timedelta(days=7),  # late revisions: look again at the last week every run
     horizon=timedelta(0),
     build_request=_demand_request,
     extract_records=elexon_records,
     parse_record=_demand_record,
+    progress_column='start_time',
 )
 
 
@@ -155,11 +155,11 @@ WINDFOR = Source(
     extra_columns=(),
     max_chunk=timedelta(days=7),
     lookback=timedelta(hours=24),
-    deep_lookback=None,
     horizon=timedelta(0),
     build_request=_windfor_request,
     extract_records=elexon_records,
     parse_record=_windfor_record,
+    progress_column='publish_time',
 )
 
 
@@ -194,9 +194,9 @@ FREQ = Source(
     extra_columns=(),
     max_chunk=timedelta(days=1),
     lookback=timedelta(hours=1),
-    deep_lookback=None,
     horizon=timedelta(0),
     build_request=_freq_request,
     extract_records=elexon_records,
     parse_record=_freq_record,
+    progress_column='measurement_time',
 )

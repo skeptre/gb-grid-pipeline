@@ -3,10 +3,13 @@
 For each source, one run does this:
 
     watermark (how far we got) - look-back  ->  now (+ forecast horizon)
-          cut into chunks -> for each chunk:
+          cut into chunks -> for each chunk, closest to now first:
               fetch -> save raw bytes -> parse -> load bronze
-          all chunks loaded -> move the watermark to now
+          all chunks loaded -> move the watermark to the newest data loaded
+          (forecasts: to now)
 
+A chunk that fails does not stop the others: the newest data still loads.
+Two failed chunks in a row stop the source, so an API outage ends quickly.
 If any chunk fails, that source's watermark stays where it was, so the next
 run asks for the same data again. Other sources still load. The run is then
 marked failed, which makes the GitHub job fail and raises the alert.
@@ -18,7 +21,8 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -46,7 +50,12 @@ logger = logging.getLogger(__name__)
 # the last 7), so a brand-new deployment passes its first run without a backfill.
 FIRST_RUN_LOOKBACK = timedelta(days=9)
 MAX_CATCH_UP = timedelta(days=14)  # never reach further back than this in a normal run
-DEEP_LOOKBACK_HOUR_UTC = 2  # the run in this UTC hour uses the longer look-back
+GAP_MESSAGE = (
+    'no new data for 14 days: the feed may be down or the pipeline did not run; '
+    'if data is missing, run gridpipe backfill'
+)
+FUTURE_TOLERANCE = timedelta(minutes=5)  # a record later than now + this is ignored for progress
+MAX_FAILURES_IN_A_ROW = 2  # then the source stops and the windows not tried are skipped
 
 
 @dataclass
@@ -58,6 +67,7 @@ class SourceResult:
     quarantined: int = 0
     gap: bool = False
     error: str | None = None
+    newest: datetime | None = None  # newest progress_column value loaded
 
 
 @dataclass
@@ -81,15 +91,13 @@ class ForcedFailure(Exception):
 def plan_windows(
     source: Source, high_water: datetime | None, now: datetime
 ) -> tuple[list[Window], bool]:
-    """The windows to fetch this run, and whether catch-up was capped (a gap)."""
-    lookback = source.lookback
-    if source.deep_lookback and now.astimezone(UTC).hour == DEEP_LOOKBACK_HOUR_UTC:
-        lookback = source.deep_lookback
-    start = high_water - lookback if high_water else now - FIRST_RUN_LOOKBACK
+    """The windows to fetch this run, and whether the watermark is older than the cap (a gap)."""
+    start = high_water - source.lookback if high_water else now - FIRST_RUN_LOOKBACK
     floor = now - MAX_CATCH_UP
-    gap = start < floor
-    if gap:
-        start = floor
+    # Only data older than the cap is lost. A look-back that reaches past it
+    # is just cut: everything since the watermark is still fetched.
+    gap = high_water is not None and high_water < floor
+    start = max(start, floor)
     end = now + source.horizon
     return split_window(Window(start, end), source.max_chunk), gap
 
@@ -165,6 +173,24 @@ def _base_url(settings: Settings, source: Source) -> str:
     return settings.elexon_base_url if source.api == 'elexon' else settings.carbon_base_url
 
 
+def closest_to_now_first(windows: Sequence[Window], now: datetime) -> list[Window]:
+    """The window that contains `now` first, then the others by distance from now.
+
+    For a source that only looks back this is newest first. For a forecast
+    (carbon asks for 4 days ahead) the far future comes last, so a failing
+    far-future window cannot stop the source before today's window is asked for.
+    """
+
+    def key(window: Window):
+        if window.start <= now <= window.end:
+            distance = timedelta(0)
+        else:
+            distance = min(abs(window.start - now), abs(window.end - now))
+        return (distance, -window.start.timestamp())
+
+    return sorted(windows, key=key)
+
+
 def ingest_windows(
     conn: psycopg.Connection,
     client: httpx.Client,
@@ -173,32 +199,95 @@ def ingest_windows(
     source: Source,
     run_id: int,
     windows: Sequence[Window],
+    now: datetime | None = None,
 ) -> SourceResult:
+    """Load the windows closest to now first. Never raises an Exception.
+
+    A failed window is recorded in `result.error` and the next one is tried.
+    After MAX_FAILURES_IN_A_ROW failures in a row the rest are skipped.
+    """
     result = SourceResult(source.name)
-    for window in windows:
-        path, params = source.request(window)
-        response = fetch(client, _base_url(settings, source) + path, params)
-        # Keep the exact bytes before touching the database.
-        fetched_at = datetime.now(UTC).replace(microsecond=0)
-        key = raw_key(source.name, fetched_at, window)
-        store.put_bytes(key, gzip.compress(response.body))
-        parsed = source.parse(response.json())
-        batch = load_batch(
-            conn,
-            source,
-            run_id,
-            window,
-            key,
-            hashlib.sha256(response.body).hexdigest(),
-            response.status,
-            parsed,
-            fetched_at=fetched_at,
-        )
+    failures: list[str] = []
+    in_a_row = 0
+    skipped = 0
+    now = now or datetime.now(UTC)
+    ordered = closest_to_now_first(windows, now)
+    for position, window in enumerate(ordered):
+        try:
+            path, params = source.request(window)
+            response = fetch(client, _base_url(settings, source) + path, params)
+            # Keep the exact bytes before touching the database.
+            fetched_at = datetime.now(UTC).replace(microsecond=0)
+            key = raw_key(source.name, fetched_at, window)
+            store.put_bytes(key, gzip.compress(response.body))
+            parsed = source.parse(response.json())
+            batch = load_batch(
+                conn,
+                source,
+                run_id,
+                window,
+                key,
+                hashlib.sha256(response.body).hexdigest(),
+                response.status,
+                parsed,
+                fetched_at=fetched_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - a bad window must not block the newer data
+            logger.exception('%s: window %s failed', source.name, window)
+            failures.append(_short_error(exc))
+            in_a_row += 1
+            if in_a_row == MAX_FAILURES_IN_A_ROW:
+                skipped = len(ordered) - position - 1
+                break
+            continue
+        in_a_row = 0
+        if source.progress_column:
+            times = [
+                row[source.progress_column]
+                for row in parsed.rows
+                if row[source.progress_column] is not None
+                and row[source.progress_column] <= now + FUTURE_TOLERANCE
+            ]
+            if times:
+                result.newest = max(result.newest or max(times), max(times))
         result.windows += 1
         result.fetched += batch.fetched
         result.inserted += batch.inserted
         result.quarantined += batch.quarantined
+    if failures:
+        if len(failures) == 1:
+            result.error = failures[0]
+        else:
+            counts = f'{len(failures)} of {len(windows)} windows failed'
+            if skipped:
+                counts += f', {skipped} skipped after {MAX_FAILURES_IN_A_ROW} failures in a row'
+            result.error = f'{counts}; first: {failures[0]}'
     return result
+
+
+@contextmanager
+def _recorded_run(conn: psycopg.Connection, trigger: str) -> Iterator[RunResult]:
+    """Record a run, and always end it with a final status.
+
+    Normal end: `success`, or `failed` when there are errors. Any exception,
+    also a cancel (KeyboardInterrupt, which `gridpipe` also raises on SIGTERM):
+    `failed`, with the reason in the run's errors. The exception is raised again.
+    """
+    result = RunResult(run_id=start_run(conn, trigger), status='running')
+    try:
+        yield result
+    except BaseException as exc:
+        result.status = 'failed'
+        if isinstance(exc, Exception):
+            result.errors['run'] = _short_error(exc)
+        else:
+            result.errors['run'] = f'interrupted: {type(exc).__name__}'
+
+        with suppress(Exception):
+            finish_run(conn, result)
+        raise
+    result.status = 'failed' if result.errors else 'success'
+    finish_run(conn, result)
 
 
 def _add(run: RunResult, source_result: SourceResult) -> None:
@@ -231,33 +320,38 @@ def run(
     store = store or make_store(settings)
     conn = conn or psycopg.connect(autocommit=True)
 
-    result = RunResult(run_id=start_run(conn, trigger), status='running')
-    for name in names:
-        source = SOURCES[name]
-        high_water = get_watermark(conn, name)
-        windows, gap = plan_windows(source, high_water, now)
-        if gap:
-            logger.warning(
-                '%s: last loaded %s, more than %s ago. Loading only the last %s; '
-                'run `gridpipe backfill` for the rest.',
-                name, high_water, MAX_CATCH_UP, MAX_CATCH_UP,
-            )
-        try:
-            source_result = ingest_windows(
-                conn, client, store, settings, source, result.run_id, windows
-            )
-        except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
-            logger.exception('%s failed', name)
-            source_result = SourceResult(name, error=_short_error(exc))
-        else:
-            set_watermark(conn, name, now)
-        source_result.gap = gap
-        _add(result, source_result)
+    with _recorded_run(conn, trigger) as result:
+        for name in names:
+            source = SOURCES[name]
+            high_water = get_watermark(conn, name)
+            windows, gap = plan_windows(source, high_water, now)
+            if gap:
+                logger.warning('%s: last loaded %s. %s', name, high_water, GAP_MESSAGE)
+            try:
+                source_result = ingest_windows(
+                    conn, client, store, settings, source, result.run_id, windows, now
+                )
+            except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others
+                logger.exception('%s failed', name)
+                source_result = SourceResult(name, error=_short_error(exc))
+            else:
+                if source_result.error is None:
+                    # The watermark follows the data actually loaded, never past now.
+                    # Forecasts have no progress column: they keep the run time.
+                    if source.progress_column is None:
+                        progress = now
+                    else:
+                        progress = min(source_result.newest, now) if source_result.newest else None
+                    if progress is not None:
+                        set_watermark(conn, name, progress)
+                    if gap:
+                        # Only when nothing else went wrong: a real error is reported first.
+                        source_result.error = GAP_MESSAGE
+            source_result.gap = gap
+            _add(result, source_result)
 
-    if fail_on_purpose:
-        result.errors['forced'] = 'forced failure (test of the alerting)'
-    result.status = 'failed' if result.errors else 'success'
-    finish_run(conn, result)
+        if fail_on_purpose:
+            result.errors['forced'] = 'forced failure (test of the alerting)'
     return result
 
 
@@ -280,20 +374,18 @@ def backfill(
     conn = conn or psycopg.connect(autocommit=True)
 
     whole_days = Window(london_midnight_utc(start), london_midnight_utc(end + timedelta(days=1)))
-    result = RunResult(run_id=start_run(conn, 'backfill'), status='running')
-    for name in names:
-        source = SOURCES[name]
-        windows = split_window(whole_days, source.max_chunk)
-        try:
-            source_result = ingest_windows(
-                conn, client, store, settings, source, result.run_id, windows
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception('%s failed', name)
-            source_result = SourceResult(name, error=_short_error(exc))
-        _add(result, source_result)
-    result.status = 'failed' if result.errors else 'success'
-    finish_run(conn, result)
+    with _recorded_run(conn, 'backfill') as result:
+        for name in names:
+            source = SOURCES[name]
+            windows = split_window(whole_days, source.max_chunk)
+            try:
+                source_result = ingest_windows(
+                    conn, client, store, settings, source, result.run_id, windows
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.exception('%s failed', name)
+                source_result = SourceResult(name, error=_short_error(exc))
+            _add(result, source_result)
     return result
 
 

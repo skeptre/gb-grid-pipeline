@@ -213,6 +213,10 @@ function verdict(s) {
     state = 'fail';
     heading = `No update for ${Math.floor(hoursOld)} hours.`;
     parts.push('The hourly run has stopped reporting. This page shows the last data it received.');
+  } else if (run.status === 'running') {
+    state = 'fail';
+    heading = 'The last run has not finished.';
+    parts.push('It may have been cancelled or lost its connection. The next hourly run starts fresh.');
   } else if (run.status === 'failed') {
     state = 'fail';
     heading = 'The last run failed.';

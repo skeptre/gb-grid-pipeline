@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import sys
 from datetime import date
 from pathlib import Path
@@ -40,6 +41,29 @@ def _print_result(result) -> None:
         f'(fetched {result.rows_fetched}, new {result.rows_inserted}, '
         f'quarantined {result.rows_quarantined})'
     )
+
+
+def install_signal_handlers() -> None:
+    """Turn SIGTERM into KeyboardInterrupt, the same as Ctrl-C.
+
+    A cancelled CI job sends SIGTERM. As a KeyboardInterrupt it unwinds the
+    run, so the run's row ends as `failed` ("interrupted") and not `running`.
+    """
+
+    def stop(signum, frame):
+        raise KeyboardInterrupt('SIGTERM')
+
+    signal.signal(signal.SIGTERM, stop)
+
+
+def configure_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
+    )
+    # The Azure SDK logs every request URL at INFO. That would put the storage
+    # account name in the public CI log, also with -v.
+    logging.getLogger('azure').setLevel(logging.WARNING)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -89,11 +113,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    install_signal_handlers()
     args = build_parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
-    )
+    configure_logging(args.verbose)
     if args.env_file:
         load_env_file(args.env_file)
 
