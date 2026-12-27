@@ -94,7 +94,7 @@ jobs:
         run: uv sync --frozen --no-dev
 
       - name: Sign in to Azure (OIDC, no stored secret)
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -194,7 +194,7 @@ jobs:
       - name: Upload the status page
         id: page
         if: ${{ !cancelled() && steps.status.outcome == 'success' && vars.STATUS_PAGE_ENABLED == 'true' }}
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
 
@@ -217,7 +217,7 @@ jobs:
       - name: Sign in to Azure again for the clean-up
         if: ${{ always() && steps.open.outcome != 'skipped' }}
         timeout-minutes: 3
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
