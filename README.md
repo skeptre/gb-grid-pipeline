@@ -202,6 +202,7 @@ revisions caught, test pass rate). These come from the status page's
 | A fuel type Elexon adds later | dbt | warning |
 | Frequency outside 49.5–50.5 Hz (a real grid event) | dbt | warning |
 | No new rows for 6 h (wind forecasts 12 h) | dbt source freshness | yes |
+| No new NESO carbon forecasts for 2 h | dbt source freshness | warning: NESO's beta service can pause for days, which we cannot fix |
 
 Warnings do not fail the run; the status page lists them. A big gap fails
 the run only on the last 2 finished UK days. If Elexon never fills an older

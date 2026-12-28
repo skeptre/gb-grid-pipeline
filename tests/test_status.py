@@ -245,6 +245,11 @@ SECOND = timedelta(seconds=1)
         ('windfor', 7 * HOUR, 'late'),
         ('windfor', 12 * HOUR + SECOND, 'stale'),
         ('freq', None, 'stale'),                  # nothing loaded yet
+        # Carbon only warns (NESO's beta service can pause for days): never stale.
+        ('carbon_regional', 2 * HOUR, 'fresh'),
+        ('carbon_regional', 2 * HOUR + SECOND, 'late'),
+        ('carbon_regional', 4 * 24 * HOUR, 'late'),
+        ('carbon_regional', None, 'late'),
     ],
 )
 def test_freshness(name, age, expected):
@@ -258,19 +263,19 @@ def test_freshness_limits_match_dbt_sources_yml():
 
     def limits(config):
         found = config['freshness']
-        assert found['warn_after']['period'] == found['error_after']['period'] == 'hour'
+        assert found['warn_after']['period'] == 'hour'
+        if 'error_after' not in found:  # warn only
+            return found['warn_after']['count'], None
+        assert found['error_after']['period'] == 'hour'
         return found['warn_after']['count'], found['error_after']['count']
 
-    default = limits(bronze['config'])
+    # No source-wide freshness: dbt would keep its error_after for every table,
+    # even one that sets it to null, so a warn-only table could not opt out.
+    assert 'freshness' not in bronze['config']
     assert bronze['config']['loaded_at_field'] == 'ingested_at'  # what the page's "new rows" uses
     for table in bronze['tables']:
         assert table.get('config', {}).get('loaded_at_field', 'ingested_at') == 'ingested_at'
-    from_dbt = {
-        table['name']: (
-            limits(table['config']) if 'freshness' in table.get('config', {}) else default
-        )
-        for table in bronze['tables']
-    }
+    from_dbt = {table['name']: limits(table['config']) for table in bronze['tables']}
     ours = {SOURCES[name][0]: FRESHNESS_HOURS[name] for name in SOURCES}
     assert set(ours) == set(from_dbt)  # every bronze table is covered
     assert ours == from_dbt
@@ -296,7 +301,7 @@ def test_build_status_marks_each_source(db_conn, tmp_path):
 
     assert {n: s['freshness'] for n, s in sources.items()} == {
         'fuelhh': 'fresh', 'demand': 'late', 'windfor': 'late', 'freq': 'stale',
-        'carbon_regional': 'stale',  # no rows at all
+        'carbon_regional': 'late',  # no rows at all, but this source only warns
     }
     windfor = sources['windfor']
     assert (windfor['warn_after_hours'], windfor['error_after_hours']) == (6, 12)
@@ -424,6 +429,15 @@ VERDICTS = [
     ('8 late source', with_source('windfor', freshness='late'),
      'warn', 'Running, but some data is late.',
      ['Wind forecasts: no new rows for more than 6 hours (an alert after 12).']),
+    ('8 late warn-only source', with_source('carbon_regional', freshness='late'),
+     'warn', 'Running, but some data is late.',
+     ['Regional carbon intensity: no new rows for more than 2 hours. '
+      "This source only warns: NESO's beta service sometimes pauses."]),
+    ('8 warn-only source without rows',
+     with_source('carbon_regional', freshness='late', last_new_rows_at=None),
+     'warn', 'Running, but some data is late.',
+     ['Regional carbon intensity: no rows loaded yet. '
+      "This source only warns: NESO's beta service sometimes pauses."]),
     ('9 one warning', with_dbt(warned=1),
      'warn', 'Running, with 1 data test warning.', []),
     ('9 two warnings', with_dbt(warned=2),

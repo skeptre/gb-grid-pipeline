@@ -100,26 +100,33 @@ SOURCE_LABELS: dict[str, tuple[str, str]] = {
 # name -> (warn after, error after), in hours without new rows. These are the limits
 # in dbt/models/sources.yml (dbt's `source freshness`). They are copied here because the
 # package and the Docker image do not carry dbt/. A test compares the two and fails
-# when they differ.
-FRESHNESS_HOURS: dict[str, tuple[int, int]] = {
+# when they differ. An error limit of None means the source only warns: it is never
+# 'stale', so it never fails a run or turns the page red.
+FRESHNESS_HOURS: dict[str, tuple[int, int | None]] = {
     'fuelhh': (2, 6),
     'demand': (2, 6),
     'windfor': (6, 12),
     'freq': (2, 6),
-    'carbon_regional': (2, 6),
+    # NESO's beta service can stop publishing for days while every request succeeds
+    # (17-22 Dec 2026). We cannot fix that, so a pause is a warning, not a failure.
+    'carbon_regional': (2, None),
 }
+
+WARN_ONLY_NOTE = "This source only warns: NESO's beta service sometimes pauses."
+
 
 
 def freshness(name: str, last_new_rows_at: datetime | None, now: datetime) -> str:
     """'fresh', 'late' (past the warn limit) or 'stale' (past the error limit, or no rows).
 
-    The limits are strict, as in dbt: exactly 2 hours old is still fresh.
+    The limits are strict, as in dbt: exactly 2 hours old is still fresh. A warn-only
+    source (no error limit) is at worst 'late', with no rows too, as in dbt.
     """
-    if last_new_rows_at is None:
-        return 'stale'
     warn_after, error_after = FRESHNESS_HOURS[name]
+    if last_new_rows_at is None:
+        return 'stale' if error_after is not None else 'late'
     age = now - last_new_rows_at
-    if age > timedelta(hours=error_after):
+    if error_after is not None and age > timedelta(hours=error_after):
         return 'stale'
     if age > timedelta(hours=warn_after):
         return 'late'
@@ -443,6 +450,20 @@ def verdict(status: dict) -> dict:
     return result
 
 
+def _late_line(source: dict) -> str:
+    """One line for a late source. A warn-only source says why it never turns red."""
+    if source['error_after_hours'] is None:
+        missing = (
+            'no rows loaded yet.' if source['last_new_rows_at'] is None
+            else f'no new rows for more than {source["warn_after_hours"]} hours.'
+        )
+        return f'{source["label"]}: {missing} {WARN_ONLY_NOTE}'
+    return (
+        f'{source["label"]}: no new rows for more than {source["warn_after_hours"]} hours '
+        f'(an alert after {source["error_after_hours"]}).'
+    )
+
+
 def _verdict(status: dict) -> dict:
     run = status['last_run']
     dbt = status['dbt']
@@ -486,11 +507,7 @@ def _verdict(status: dict) -> dict:
         )
     late = [s for s in sources if s['freshness'] == 'late']
     if late:
-        return result('warn', 'Running, but some data is late.', *(
-            f'{s["label"]}: no new rows for more than {s["warn_after_hours"]} hours '
-            f'(an alert after {s["error_after_hours"]}).'
-            for s in late
-        ))
+        return result('warn', 'Running, but some data is late.', *map(_late_line, late))
     if dbt['warned']:
         return result('warn', f'Running, with {_plural(dbt["warned"], "data test warning")}.')
     return result('ok', 'Running normally. The data is up to date.')
