@@ -198,6 +198,14 @@ only.
 If the API really has nothing new, wait. If it does, look for rows in
 quarantine (below).
 
+**Regional carbon intensity only warns.** NESO's carbon service is a beta.
+From 17 to 22 Dec 2026 it published nothing new while every request
+succeeded, and 25 runs failed for a fault we could not fix. So this source
+has no fail limit: after 2 hours without new rows it is amber ("late"),
+however long the pause lasts, and the run stays green. The status page says
+"This source only warns". If the pause lasts more than a day, check
+<https://carbonintensity.org.uk/> before looking at our side.
+
 ## Quarantine is filling up
 
 **You see:** the status page shows records set aside in the last 24 hours.
